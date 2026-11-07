@@ -3,10 +3,10 @@ import re
 from pathlib import Path
 
 from anthropic import transform_schema
+from ptx_gym.helpers.triton import dump_kernel_ptx
 
 from prompts import build_prompt_sections_for_operator
 from ptx_gym import (
-    dump_kernel_ptx,
     get_ptx_system_config,
     parse_ptx_signature,
     resolve_kernel,

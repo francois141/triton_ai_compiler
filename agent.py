@@ -6,6 +6,8 @@ from math import isfinite
 from pathlib import Path
 from time import perf_counter
 
+from ptx_gym.helpers.triton import dump_kernel_ptx
+
 from prompts.blocks import (
     anthropic_system_prompt,
     improvement_planning_system_prompt,
@@ -19,7 +21,7 @@ from prompts.improvement import (
     build_repair_prompt,
 )
 from prompts.initial import initial_prompt_section_names, render_prompt_sections
-from ptx_gym import Payload, dump_kernel_ptx
+from ptx_gym import Payload
 from utils.cost import append_daily_cost_summary, read_cost_total
 from utils.evaluation import (
     candidate_from_evaluation,
