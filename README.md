@@ -242,3 +242,9 @@ Each run creates a timestamped directory under `--trace-path` containing:
 ```bash
 python -m ruff check --exclude ptx_gym --exclude skills .
 ```
+
+## License
+
+The [MIT License](LICENSE) covers original Triton AI Compiler code.
+[PTX Gym](https://github.com/francois141/ptx_gym/blob/main/LICENSE) also uses MIT.
+Third-party code and reference materials remain subject to their original terms.
