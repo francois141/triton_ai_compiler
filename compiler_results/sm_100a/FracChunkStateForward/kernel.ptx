@@ -1,0 +1,294 @@
+.version 8.7
+.target sm_100a
+.address_size 64
+
+.extern .shared .align 16 .b8 global_smem[];
+
+.visible .entry kernel(
+    .param .u64 u_ptr,
+    .param .u64 kappa_ptr,
+    .param .u64 log_cum_rho_ptr,
+    .param .u64 state_ptr,
+    .param .u64 dummy_ptr1,
+    .param .u64 dummy_ptr2
+)
+{
+    .reg .pred %p;
+    .reg .b32 %t,%lane,%warp,%batch,%chunk,%rb,%bc;
+    .reg .b32 %x,%y,%z,%q,%cs,%bs,%ua,%ba;
+    .reg .b32 %a<4>,%b<4>,%tail<2>,%pack<2>,%kap<8>,%kv0,%kv1;
+    .reg .f32 %f0,%f1,%c<8>;
+    .reg .b64 %end<2>,%d<8>,%kv,%log2;
+    .reg .b64 %U,%K,%L,%S,%up,%kp,%lp,%ep,%sp,%tp;
+
+    // Bijectively reorder independent batch/chunk tiles for contiguous CTA traffic.
+    ld.param.u64 %U,[u_ptr];
+    ld.param.u64 %K,[kappa_ptr];
+    ld.param.u64 %L,[log_cum_rho_ptr];
+    ld.param.u64 %S,[state_ptr];
+    mov.u32 %t,%tid.x;
+    mov.u32 %rb,%ctaid.x;
+    mov.u32 %batch,%ctaid.y;
+    mov.u32 %chunk,%ctaid.z;
+    mad.lo.u32 %bc,%chunk,16,%batch;
+    shl.b32 %x,%bc,15;
+    mad.lo.u32 %x,%rb,128,%x;
+    mad.wide.u32 %U,%x,1,%U;
+    shl.b32 %x,%bc,12;
+    mad.wide.u32 %K,%x,1,%K;
+    shl.b32 %x,%bc,13;
+    mad.wide.u32 %L,%x,1,%L;
+    mad.lo.u32 %x,%rb,4096,%x;
+    mad.wide.u32 %S,%x,1,%S;
+    and.b32 %lane,%t,31;
+    shr.u32 %warp,%t,5;
+
+    // Stage 120 time positions of u in shared bytes [0,15360), with an XOR swizzle.
+    shr.u32 %y,%t,3;
+    and.b32 %x,%t,7;
+    shl.b32 %z,%y,8;
+    mad.lo.u32 %z,%x,16,%z;
+    mad.wide.u32 %up,%z,1,%U;
+    and.b32 %q,%y,7;
+    xor.b32 %x,%x,%q;
+    shl.b32 %cs,%y,7;
+    mad.lo.u32 %cs,%x,16,%cs;
+    cp.async.cg.shared.global [%cs],[%up],16;
+    cp.async.cg.shared.global [%cs+2048],[%up+4096],16;
+    cp.async.cg.shared.global [%cs+4096],[%up+8192],16;
+    cp.async.cg.shared.global [%cs+6144],[%up+12288],16;
+    cp.async.cg.shared.global [%cs+8192],[%up+16384],16;
+    cp.async.cg.shared.global [%cs+10240],[%up+20480],16;
+    cp.async.cg.shared.global [%cs+12288],[%up+24576],16;
+    setp.lt.u32 %p,%t,64;
+    @%p cp.async.cg.shared.global [%cs+14336],[%up+28672],16;
+    cp.async.commit_group;
+
+    // Keep the final eight time positions in registers to fit the shared budget.
+    shr.u32 %x,%lane,2;
+    shl.b32 %x,%x,8;
+    mad.lo.u32 %x,%warp,32,%x;
+    and.b32 %y,%lane,3;
+    mad.lo.u32 %x,%y,4,%x;
+    mad.wide.u32 %tp,%x,1,%U;
+    ld.global.b32 %tail0,[%tp+30720];
+    ld.global.b32 %tail1,[%tp+30736];
+
+    // Coalesced loads cover all scales; their swizzled workspace is [15360,19456).
+    and.b32 %x,%t,3;
+    shl.b32 %x,%x,4;
+    mad.wide.u32 %ep,%x,1,%L;
+    ld.global.v2.b64 {%end0,%end1},[%ep+8128];
+    shl.b32 %x,%t,4;
+    mad.wide.u32 %lp,%x,1,%L;
+    shl.b32 %x,%t,3;
+    mad.wide.u32 %kp,%x,1,%K;
+    and.b32 %y,%t,16;
+    xor.b32 %bs,%x,%y;
+    add.u32 %bs,%bs,15360;
+    ld.global.v2.b64 {%d0,%d1},[%lp];
+    ld.global.v2.b32 {%kap0,%kap1},[%kp];
+    ld.global.v2.b64 {%d2,%d3},[%lp+2048];
+    ld.global.v2.b32 {%kap2,%kap3},[%kp+1024];
+    ld.global.v2.b64 {%d4,%d5},[%lp+4096];
+    ld.global.v2.b32 {%kap4,%kap5},[%kp+2048];
+    ld.global.v2.b64 {%d6,%d7},[%lp+6144];
+    ld.global.v2.b32 {%kap6,%kap7},[%kp+3072];
+    mov.b64 %log2,0x3fb8aa3b3fb8aa3b;
+
+    // Form scale rows 0 through 31 in float32, then round each product to bf16.
+    sub.rn.f32x2 %d0,%end0,%d0;
+    mul.rn.f32x2 %d0,%d0,%log2;
+    mov.b64 {%f0,%f1},%d0;
+    ex2.approx.f32 %f0,%f0;
+    ex2.approx.f32 %f1,%f1;
+    mov.b64 %d0,{%f0,%f1};
+    shl.b32 %kv0,%kap0,16;
+    and.b32 %kv1,%kap0,0xffff0000;
+    mov.b64 %kv,{%kv0,%kv1};
+    mul.rn.f32x2 %d0,%d0,%kv;
+    mov.b64 {%f0,%f1},%d0;
+    cvt.rn.bf16x2.f32 %pack0,%f1,%f0;
+    sub.rn.f32x2 %d1,%end1,%d1;
+    mul.rn.f32x2 %d1,%d1,%log2;
+    mov.b64 {%f0,%f1},%d1;
+    ex2.approx.f32 %f0,%f0;
+    ex2.approx.f32 %f1,%f1;
+    mov.b64 %d1,{%f0,%f1};
+    shl.b32 %kv0,%kap1,16;
+    and.b32 %kv1,%kap1,0xffff0000;
+    mov.b64 %kv,{%kv0,%kv1};
+    mul.rn.f32x2 %d1,%d1,%kv;
+    mov.b64 {%f0,%f1},%d1;
+    cvt.rn.bf16x2.f32 %pack1,%f1,%f0;
+    st.shared.v2.b32 [%bs],{%pack0,%pack1};
+
+    // Form scale rows 32 through 63 using the same float32 exponential.
+    sub.rn.f32x2 %d2,%end0,%d2;
+    mul.rn.f32x2 %d2,%d2,%log2;
+    mov.b64 {%f0,%f1},%d2;
+    ex2.approx.f32 %f0,%f0;
+    ex2.approx.f32 %f1,%f1;
+    mov.b64 %d2,{%f0,%f1};
+    shl.b32 %kv0,%kap2,16;
+    and.b32 %kv1,%kap2,0xffff0000;
+    mov.b64 %kv,{%kv0,%kv1};
+    mul.rn.f32x2 %d2,%d2,%kv;
+    mov.b64 {%f0,%f1},%d2;
+    cvt.rn.bf16x2.f32 %pack0,%f1,%f0;
+    sub.rn.f32x2 %d3,%end1,%d3;
+    mul.rn.f32x2 %d3,%d3,%log2;
+    mov.b64 {%f0,%f1},%d3;
+    ex2.approx.f32 %f0,%f0;
+    ex2.approx.f32 %f1,%f1;
+    mov.b64 %d3,{%f0,%f1};
+    shl.b32 %kv0,%kap3,16;
+    and.b32 %kv1,%kap3,0xffff0000;
+    mov.b64 %kv,{%kv0,%kv1};
+    mul.rn.f32x2 %d3,%d3,%kv;
+    mov.b64 {%f0,%f1},%d3;
+    cvt.rn.bf16x2.f32 %pack1,%f1,%f0;
+    st.shared.v2.b32 [%bs+1024],{%pack0,%pack1};
+
+    // Form scale rows 64 through 95 without rounding intermediate float32 values.
+    sub.rn.f32x2 %d4,%end0,%d4;
+    mul.rn.f32x2 %d4,%d4,%log2;
+    mov.b64 {%f0,%f1},%d4;
+    ex2.approx.f32 %f0,%f0;
+    ex2.approx.f32 %f1,%f1;
+    mov.b64 %d4,{%f0,%f1};
+    shl.b32 %kv0,%kap4,16;
+    and.b32 %kv1,%kap4,0xffff0000;
+    mov.b64 %kv,{%kv0,%kv1};
+    mul.rn.f32x2 %d4,%d4,%kv;
+    mov.b64 {%f0,%f1},%d4;
+    cvt.rn.bf16x2.f32 %pack0,%f1,%f0;
+    sub.rn.f32x2 %d5,%end1,%d5;
+    mul.rn.f32x2 %d5,%d5,%log2;
+    mov.b64 {%f0,%f1},%d5;
+    ex2.approx.f32 %f0,%f0;
+    ex2.approx.f32 %f1,%f1;
+    mov.b64 %d5,{%f0,%f1};
+    shl.b32 %kv0,%kap5,16;
+    and.b32 %kv1,%kap5,0xffff0000;
+    mov.b64 %kv,{%kv0,%kv1};
+    mul.rn.f32x2 %d5,%d5,%kv;
+    mov.b64 {%f0,%f1},%d5;
+    cvt.rn.bf16x2.f32 %pack1,%f1,%f0;
+    st.shared.v2.b32 [%bs+2048],{%pack0,%pack1};
+
+    // Form the final scale rows 96 through 127 and publish packed bf16 pairs.
+    sub.rn.f32x2 %d6,%end0,%d6;
+    mul.rn.f32x2 %d6,%d6,%log2;
+    mov.b64 {%f0,%f1},%d6;
+    ex2.approx.f32 %f0,%f0;
+    ex2.approx.f32 %f1,%f1;
+    mov.b64 %d6,{%f0,%f1};
+    shl.b32 %kv0,%kap6,16;
+    and.b32 %kv1,%kap6,0xffff0000;
+    mov.b64 %kv,{%kv0,%kv1};
+    mul.rn.f32x2 %d6,%d6,%kv;
+    mov.b64 {%f0,%f1},%d6;
+    cvt.rn.bf16x2.f32 %pack0,%f1,%f0;
+    sub.rn.f32x2 %d7,%end1,%d7;
+    mul.rn.f32x2 %d7,%d7,%log2;
+    mov.b64 {%f0,%f1},%d7;
+    ex2.approx.f32 %f0,%f0;
+    ex2.approx.f32 %f1,%f1;
+    mov.b64 %d7,{%f0,%f1};
+    shl.b32 %kv0,%kap7,16;
+    and.b32 %kv1,%kap7,0xffff0000;
+    mov.b64 %kv,{%kv0,%kv1};
+    mul.rn.f32x2 %d7,%d7,%kv;
+    mov.b64 {%f0,%f1},%d7;
+    cvt.rn.bf16x2.f32 %pack1,%f1,%f0;
+    st.shared.v2.b32 [%bs+3072],{%pack0,%pack1};
+
+    // Transpose the register-resident tail into the MMA A layout.
+    movmatrix.sync.aligned.m8n8.trans.b16 %tail0,%tail0;
+    movmatrix.sync.aligned.m8n8.trans.b16 %tail1,%tail1;
+
+    // Swizzled matrix addresses select one 16-row output tile per warp.
+    and.b32 %x,%lane,7;
+    shr.u32 %y,%lane,3;
+    and.b32 %y,%y,1;
+    mad.lo.u32 %y,%warp,2,%y;
+    xor.b32 %y,%y,%x;
+    shl.b32 %ua,%x,7;
+    mad.lo.u32 %ua,%y,16,%ua;
+    and.b32 %x,%lane,16;
+    mad.lo.u32 %ua,%x,64,%ua;
+    and.b32 %x,%lane,15;
+    shl.b32 %ba,%x,5;
+    and.b32 %y,%lane,4;
+    shl.b32 %y,%y,2;
+    and.b32 %z,%lane,16;
+    xor.b32 %y,%y,%z;
+    add.u32 %ba,%ba,%y;
+    add.u32 %ba,%ba,15360;
+
+    // Initialize accumulators and make both staged operands visible to every warp.
+    mov.f32 %c0,0f00000000;
+    mov.f32 %c1,0f00000000;
+    mov.f32 %c2,0f00000000;
+    mov.f32 %c3,0f00000000;
+    mov.f32 %c4,0f00000000;
+    mov.f32 %c5,0f00000000;
+    mov.f32 %c6,0f00000000;
+    mov.f32 %c7,0f00000000;
+    cp.async.wait_group 0;
+    bar.sync 0;
+
+    // Accumulate time positions 0 through 31 in their original reduction order.
+    ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 {%a0,%a1,%a2,%a3},[%ua];
+    ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 {%b0,%b1,%b2,%b3},[%ba];
+    mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32 {%c0,%c1,%c2,%c3},{%a0,%a1,%a2,%a3},{%b0,%b1},{%c0,%c1,%c2,%c3};
+    mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32 {%c4,%c5,%c6,%c7},{%a0,%a1,%a2,%a3},{%b2,%b3},{%c4,%c5,%c6,%c7};
+    ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 {%a0,%a1,%a2,%a3},[%ua+2048];
+    ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 {%b0,%b1,%b2,%b3},[%ba+512];
+    mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32 {%c0,%c1,%c2,%c3},{%a0,%a1,%a2,%a3},{%b0,%b1},{%c0,%c1,%c2,%c3};
+    mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32 {%c4,%c5,%c6,%c7},{%a0,%a1,%a2,%a3},{%b2,%b3},{%c4,%c5,%c6,%c7};
+
+    // Accumulate time positions 32 through 63 with float32 tensor-core accumulators.
+    ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 {%a0,%a1,%a2,%a3},[%ua+4096];
+    ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 {%b0,%b1,%b2,%b3},[%ba+1024];
+    mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32 {%c0,%c1,%c2,%c3},{%a0,%a1,%a2,%a3},{%b0,%b1},{%c0,%c1,%c2,%c3};
+    mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32 {%c4,%c5,%c6,%c7},{%a0,%a1,%a2,%a3},{%b2,%b3},{%c4,%c5,%c6,%c7};
+    ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 {%a0,%a1,%a2,%a3},[%ua+6144];
+    ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 {%b0,%b1,%b2,%b3},[%ba+1536];
+    mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32 {%c0,%c1,%c2,%c3},{%a0,%a1,%a2,%a3},{%b0,%b1},{%c0,%c1,%c2,%c3};
+    mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32 {%c4,%c5,%c6,%c7},{%a0,%a1,%a2,%a3},{%b2,%b3},{%c4,%c5,%c6,%c7};
+
+    // Accumulate time positions 64 through 95.
+    ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 {%a0,%a1,%a2,%a3},[%ua+8192];
+    ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 {%b0,%b1,%b2,%b3},[%ba+2048];
+    mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32 {%c0,%c1,%c2,%c3},{%a0,%a1,%a2,%a3},{%b0,%b1},{%c0,%c1,%c2,%c3};
+    mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32 {%c4,%c5,%c6,%c7},{%a0,%a1,%a2,%a3},{%b2,%b3},{%c4,%c5,%c6,%c7};
+    ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 {%a0,%a1,%a2,%a3},[%ua+10240];
+    ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 {%b0,%b1,%b2,%b3},[%ba+2560];
+    mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32 {%c0,%c1,%c2,%c3},{%a0,%a1,%a2,%a3},{%b0,%b1},{%c0,%c1,%c2,%c3};
+    mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32 {%c4,%c5,%c6,%c7},{%a0,%a1,%a2,%a3},{%b2,%b3},{%c4,%c5,%c6,%c7};
+
+    // Finish positions 96 through 127, combining shared and register-resident u.
+    ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 {%a0,%a1,%a2,%a3},[%ua+12288];
+    ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 {%b0,%b1,%b2,%b3},[%ba+3072];
+    mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32 {%c0,%c1,%c2,%c3},{%a0,%a1,%a2,%a3},{%b0,%b1},{%c0,%c1,%c2,%c3};
+    mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32 {%c4,%c5,%c6,%c7},{%a0,%a1,%a2,%a3},{%b2,%b3},{%c4,%c5,%c6,%c7};
+    ldmatrix.sync.aligned.m8n8.x2.trans.shared.b16 {%a0,%a1},[%ua+14336];
+    ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 {%b0,%b1,%b2,%b3},[%ba+3584];
+    mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32 {%c0,%c1,%c2,%c3},{%a0,%a1,%tail0,%tail1},{%b0,%b1},{%c0,%c1,%c2,%c3};
+    mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32 {%c4,%c5,%c6,%c7},{%a0,%a1,%tail0,%tail1},{%b2,%b3},{%c4,%c5,%c6,%c7};
+
+    // Every output is in bounds; paired stores cover the entire 64 by 16 tile.
+    shr.u32 %x,%lane,2;
+    mad.lo.u32 %x,%warp,16,%x;
+    shl.b32 %x,%x,6;
+    and.b32 %y,%lane,3;
+    mad.lo.u32 %x,%y,8,%x;
+    mad.wide.u32 %sp,%x,1,%S;
+    st.global.v2.f32 [%sp],{%c0,%c1};
+    st.global.v2.f32 [%sp+512],{%c2,%c3};
+    st.global.v2.f32 [%sp+32],{%c4,%c5};
+    st.global.v2.f32 [%sp+544],{%c6,%c7};
+    ret;
+}

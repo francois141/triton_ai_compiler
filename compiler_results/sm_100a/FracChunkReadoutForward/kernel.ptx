@@ -1,0 +1,398 @@
+.version 8.7
+.target sm_100a
+.address_size 64
+
+.extern .shared .align 16 .b8 global_smem[];
+
+.visible .entry kernel(
+    .param .u64 u_ptr,
+    .param .u64 c_ptr,
+    .param .u64 states_acc_ptr,
+    .param .u64 W_ptr,
+    .param .u64 log_cum_rho_ptr,
+    .param .u64 h_ptr,
+    .param .u64 dummy_ptr1,
+    .param .u64 dummy_ptr2
+)
+.reqntid 128, 1, 1
+{
+.reg .pred %p<4>;
+.reg .b32 %r<80>, %v<20>;
+.reg .b64 %g<20>, %o<8>, %desc<4>;
+.reg .f32 %f<52>, %d<32>;
+
+// Preserve the grouped ordering of the four 64-by-64 output tiles.
+mov.u32 %r0, %tid.x;
+mov.u32 %r1, %ctaid.x;
+mov.u32 %r2, %ctaid.y;
+mov.u32 %r3, %ctaid.z;
+and.b32 %r4, %r1, 1;
+shr.u32 %r5, %r1, 1;
+mad.lo.u32 %r6, %r3, 64, %r2;
+
+// Fold all tensor strides into byte offsets for this batch, chunk, and tile.
+ld.param.u64 %g0, [u_ptr];
+ld.param.u64 %g1, [c_ptr];
+ld.param.u64 %g2, [states_acc_ptr];
+ld.param.u64 %g3, [W_ptr];
+ld.param.u64 %g4, [log_cum_rho_ptr];
+ld.param.u64 %g5, [h_ptr];
+mul.wide.u32 %o0, %r6, 32768;
+add.u64 %g0, %g0, %o0;
+add.u64 %g5, %g5, %o0;
+mul.wide.u32 %o0, %r6, 65536;
+add.u64 %g3, %g3, %o0;
+mul.wide.u32 %o0, %r4, 32768;
+add.u64 %g3, %g3, %o0;
+mul.wide.u32 %o0, %r6, 4096;
+add.u64 %g1, %g1, %o0;
+mul.wide.u32 %o0, %r4, 2048;
+add.u64 %g1, %g1, %o0;
+mul.wide.u32 %o0, %r6, 8192;
+add.u64 %g2, %g2, %o0;
+add.u64 %g4, %g4, %o0;
+mul.wide.u32 %o0, %r4, 4096;
+add.u64 %g4, %g4, %o0;
+mul.wide.u32 %o0, %r5, 4096;
+add.u64 %g2, %g2, %o0;
+mul.wide.u32 %o0, %r5, 128;
+add.u64 %g0, %g0, %o0;
+add.u64 %g5, %g5, %o0;
+mul.wide.u32 %o0, %r4, 16384;
+add.u64 %g5, %g5, %o0;
+mov.u32 %r7, global_smem;
+
+// Shared layout: C/state [0,4096), W [4096,12288), U [12288,28672).
+// Tensor-allocation metadata and the barrier occupy bytes below 28696.
+add.u32 %r60, %r7, 28672;
+add.u32 %r61, %r7, 28688;
+setp.lt.u32 %p1, %r0, 32;
+@%p1 tcgen05.alloc.cta_group::1.sync.aligned.shared::cta.b32 [%r60], 64;
+@%p1 tcgen05.relinquish_alloc_permit.cta_group::1.sync.aligned;
+mov.u32 %r67, 0;
+setp.eq.u32 %p2, %r0, 0;
+@%p2 mbarrier.init.shared::cta.b64 [%r61], 1;
+
+// Address coalesced W vectors and their 128-byte-swizzled shared destinations.
+shr.u32 %r12, %r0, 4;
+and.b32 %r13, %r0, 15;
+shl.b32 %r13, %r13, 4;
+mad.lo.u32 %r14, %r12, 512, %r13;
+mul.wide.u32 %o0, %r14, 1;
+add.u64 %g9, %g3, %o0;
+shr.u32 %r13, %r13, 1;
+shl.b32 %r14, %r12, 4;
+xor.b32 %r13, %r13, %r14;
+mad.lo.u32 %r15, %r12, 128, %r13;
+add.u32 %r15, %r15, %r7;
+add.u32 %r15, %r15, 4096;
+
+// Address eight-element U vectors, retaining only the selected 64 channels.
+shr.u32 %r16, %r0, 3;
+and.b32 %r17, %r0, 7;
+shl.b32 %r17, %r17, 4;
+mad.lo.u32 %r18, %r16, 256, %r17;
+mul.wide.u32 %o0, %r18, 1;
+add.u64 %g10, %g0, %o0;
+and.b32 %r18, %r16, 7;
+shl.b32 %r18, %r18, 4;
+xor.b32 %r17, %r17, %r18;
+mad.lo.u32 %r19, %r16, 128, %r17;
+add.u32 %r19, %r19, %r7;
+add.u32 %r19, %r19, 12288;
+mov.u32 %r64, 0;
+mov.u32 %r65, 0;
+add.u32 %r66, %r4, 1;
+
+// Copy exactly 64 or 128 causal U rows, overlapping copies with conversion.
+setp.ne.u32 %p0, %r4, 0;
+cp.async.cg.shared.global [%r19+0], [%g10+0], 16;
+cp.async.cg.shared.global [%r19+2048], [%g10+4096], 16;
+cp.async.cg.shared.global [%r19+4096], [%g10+8192], 16;
+cp.async.cg.shared.global [%r19+6144], [%g10+12288], 16;
+@%p0 cp.async.cg.shared.global [%r19+8192], [%g10+16384], 16;
+@%p0 cp.async.cg.shared.global [%r19+10240], [%g10+20480], 16;
+@%p0 cp.async.cg.shared.global [%r19+12288], [%g10+24576], 16;
+@%p0 cp.async.cg.shared.global [%r19+14336], [%g10+28672], 16;
+cp.async.commit_group;
+
+// Cooperatively load all 64-by-16 C, logarithm, and state elements.
+shl.b32 %r8, %r0, 3;
+shr.u32 %r9, %r8, 3;
+and.b32 %r9, %r9, 16;
+xor.b32 %r10, %r8, %r9;
+add.u32 %r10, %r10, %r7;
+mul.wide.u32 %o0, %r0, 8;
+add.u64 %g6, %g1, %o0;
+mul.wide.u32 %o0, %r0, 16;
+add.u64 %g7, %g4, %o0;
+add.u64 %g8, %g2, %o0;
+ld.global.v2.b32 {%v4,%v5}, [%g6+0];
+ld.global.v4.f32 {%f32,%f33,%f34,%f35}, [%g7+0];
+ld.global.v4.f32 {%f36,%f37,%f38,%f39}, [%g8+0];
+ld.global.v2.b32 {%v6,%v7}, [%g6+1024];
+ld.global.v4.f32 {%f40,%f41,%f42,%f43}, [%g7+2048];
+ld.global.v4.f32 {%f44,%f45,%f46,%f47}, [%g8+2048];
+
+// Prefetch the first half of W while state-operand conversion supplies work.
+ld.global.v4.f32 {%f0,%f1,%f2,%f3}, [%g9+0];
+ld.global.v4.f32 {%f4,%f5,%f6,%f7}, [%g9+4096];
+ld.global.v4.f32 {%f8,%f9,%f10,%f11}, [%g9+8192];
+ld.global.v4.f32 {%f12,%f13,%f14,%f15}, [%g9+12288];
+
+// Compute C * exp2(log_rho * log2(e)) in FP32, then round both operands.
+shl.b32 %v8, %v4, 16;
+and.b32 %v9, %v4, 0xffff0000;
+shl.b32 %v10, %v5, 16;
+and.b32 %v11, %v5, 0xffff0000;
+mov.b32 %f48, %v8;
+mov.b32 %f49, %v9;
+mov.b32 %f50, %v10;
+mov.b32 %f51, %v11;
+mul.f32 %f32, %f32, 0f3fb8aa3b;
+ex2.approx.f32 %f32, %f32;
+mul.f32 %f32, %f32, %f48;
+mul.f32 %f33, %f33, 0f3fb8aa3b;
+ex2.approx.f32 %f33, %f33;
+mul.f32 %f33, %f33, %f49;
+mul.f32 %f34, %f34, 0f3fb8aa3b;
+ex2.approx.f32 %f34, %f34;
+mul.f32 %f34, %f34, %f50;
+mul.f32 %f35, %f35, 0f3fb8aa3b;
+ex2.approx.f32 %f35, %f35;
+mul.f32 %f35, %f35, %f51;
+cvt.rn.bf16x2.f32 %v0, %f33, %f32;
+cvt.rn.bf16x2.f32 %v1, %f35, %f34;
+cvt.rn.bf16x2.f32 %v2, %f37, %f36;
+cvt.rn.bf16x2.f32 %v3, %f39, %f38;
+st.shared.v2.b32 [%r10+0], {%v0,%v1};
+st.shared.v2.b32 [%r10+2048], {%v2,%v3};
+
+// Prefetch the remaining W rows before converting the second state panel.
+ld.global.v4.f32 {%f16,%f17,%f18,%f19}, [%g9+16384];
+ld.global.v4.f32 {%f20,%f21,%f22,%f23}, [%g9+20480];
+ld.global.v4.f32 {%f24,%f25,%f26,%f27}, [%g9+24576];
+ld.global.v4.f32 {%f28,%f29,%f30,%f31}, [%g9+28672];
+
+// Apply the same FP32 scaling and BF16 rounding to the remaining C/state panel.
+shl.b32 %v8, %v6, 16;
+and.b32 %v9, %v6, 0xffff0000;
+shl.b32 %v10, %v7, 16;
+and.b32 %v11, %v7, 0xffff0000;
+mov.b32 %f48, %v8;
+mov.b32 %f49, %v9;
+mov.b32 %f50, %v10;
+mov.b32 %f51, %v11;
+mul.f32 %f40, %f40, 0f3fb8aa3b;
+ex2.approx.f32 %f40, %f40;
+mul.f32 %f40, %f40, %f48;
+mul.f32 %f41, %f41, 0f3fb8aa3b;
+ex2.approx.f32 %f41, %f41;
+mul.f32 %f41, %f41, %f49;
+mul.f32 %f42, %f42, 0f3fb8aa3b;
+ex2.approx.f32 %f42, %f42;
+mul.f32 %f42, %f42, %f50;
+mul.f32 %f43, %f43, 0f3fb8aa3b;
+ex2.approx.f32 %f43, %f43;
+mul.f32 %f43, %f43, %f51;
+cvt.rn.bf16x2.f32 %v0, %f41, %f40;
+cvt.rn.bf16x2.f32 %v1, %f43, %f42;
+cvt.rn.bf16x2.f32 %v2, %f45, %f44;
+cvt.rn.bf16x2.f32 %v3, %f47, %f46;
+st.shared.v2.b32 [%r10+1024], {%v0,%v1};
+st.shared.v2.b32 [%r10+3072], {%v2,%v3};
+
+// Round W to BF16 and store the complete 64-by-64 shared operand.
+cvt.rn.bf16x2.f32 %v0, %f1, %f0;
+cvt.rn.bf16x2.f32 %v1, %f3, %f2;
+st.shared.v2.b32 [%r15+0], {%v0,%v1};
+cvt.rn.bf16x2.f32 %v0, %f5, %f4;
+cvt.rn.bf16x2.f32 %v1, %f7, %f6;
+st.shared.v2.b32 [%r15+1024], {%v0,%v1};
+cvt.rn.bf16x2.f32 %v0, %f9, %f8;
+cvt.rn.bf16x2.f32 %v1, %f11, %f10;
+st.shared.v2.b32 [%r15+2048], {%v0,%v1};
+cvt.rn.bf16x2.f32 %v0, %f13, %f12;
+cvt.rn.bf16x2.f32 %v1, %f15, %f14;
+st.shared.v2.b32 [%r15+3072], {%v0,%v1};
+cvt.rn.bf16x2.f32 %v0, %f17, %f16;
+cvt.rn.bf16x2.f32 %v1, %f19, %f18;
+st.shared.v2.b32 [%r15+4096], {%v0,%v1};
+cvt.rn.bf16x2.f32 %v0, %f21, %f20;
+cvt.rn.bf16x2.f32 %v1, %f23, %f22;
+st.shared.v2.b32 [%r15+5120], {%v0,%v1};
+cvt.rn.bf16x2.f32 %v0, %f25, %f24;
+cvt.rn.bf16x2.f32 %v1, %f27, %f26;
+st.shared.v2.b32 [%r15+6144], {%v0,%v1};
+cvt.rn.bf16x2.f32 %v0, %f29, %f28;
+cvt.rn.bf16x2.f32 %v1, %f31, %f30;
+st.shared.v2.b32 [%r15+7168], {%v0,%v1};
+
+// Publish shared operands and initialize the accumulator with the state product.
+cp.async.wait_group 0;
+fence.proxy.async.shared::cta;
+bar.sync 0;
+ld.shared.u32 %r62, [%r60];
+tcgen05.fence::after_thread_sync;
+mov.b64 %desc0, 0xc000401000010000;
+mov.b64 %desc1, 0xc000401000010080;
+shr.u32 %r11, %r7, 4;
+cvt.u64.u32 %o0, %r11;
+add.u64 %desc0, %desc0, %o0;
+add.u64 %desc1, %desc1, %o0;
+mov.u32 %r63, 0x04100490;
+setp.ne.u32 %p3, %r0, %r0;
+@%p2 tcgen05.mma.cta_group::1.kind::f16 [%r62], %desc0, %desc1, %r63, {%r67,%r67,%r67,%r67}, %p3;
+
+KLOOP:
+// Four ordered K=16 tensor operations accumulate one K=64 causal tile.
+mov.b64 %desc0, 0x4000404000010100;
+mov.b64 %desc1, 0x4000404000010300;
+shr.u32 %r11, %r7, 4;
+cvt.u64.u32 %o0, %r11;
+add.u64 %desc0, %desc0, %o0;
+add.u64 %desc1, %desc1, %o0;
+mul.wide.u32 %o0, %r65, 512;
+add.u64 %desc1, %desc1, %o0;
+mov.u32 %r63, 0x04110490;
+setp.eq.u32 %p3, %r0, %r0;
+@%p2 tcgen05.mma.cta_group::1.kind::f16 [%r62], %desc0, %desc1, %r63, {%r67,%r67,%r67,%r67}, %p3;
+add.u64 %desc0, %desc0, 2;
+add.u64 %desc1, %desc1, 128;
+@%p2 tcgen05.mma.cta_group::1.kind::f16 [%r62], %desc0, %desc1, %r63, {%r67,%r67,%r67,%r67}, %p3;
+add.u64 %desc0, %desc0, 2;
+add.u64 %desc1, %desc1, 128;
+@%p2 tcgen05.mma.cta_group::1.kind::f16 [%r62], %desc0, %desc1, %r63, {%r67,%r67,%r67,%r67}, %p3;
+add.u64 %desc0, %desc0, 2;
+add.u64 %desc1, %desc1, 128;
+@%p2 tcgen05.mma.cta_group::1.kind::f16 [%r62], %desc0, %desc1, %r63, {%r67,%r67,%r67,%r67}, %p3;
+@%p2 tcgen05.commit.cta_group::1.mbarrier::arrive::one.shared::cluster.b64 [%r61];
+add.u32 %r65, %r65, 1;
+setp.ge.u32 %p0, %r65, %r66;
+@%p0 bra FINAL_WAIT;
+
+// Only the second row tile needs W columns 64 through 127.
+// Prefetch them while tensor cores consume the first tile.
+add.u64 %g9, %g9, 256;
+ld.global.v4.f32 {%f0,%f1,%f2,%f3}, [%g9+0];
+ld.global.v4.f32 {%f4,%f5,%f6,%f7}, [%g9+4096];
+ld.global.v4.f32 {%f8,%f9,%f10,%f11}, [%g9+8192];
+ld.global.v4.f32 {%f12,%f13,%f14,%f15}, [%g9+12288];
+ld.global.v4.f32 {%f16,%f17,%f18,%f19}, [%g9+16384];
+ld.global.v4.f32 {%f20,%f21,%f22,%f23}, [%g9+20480];
+ld.global.v4.f32 {%f24,%f25,%f26,%f27}, [%g9+24576];
+ld.global.v4.f32 {%f28,%f29,%f30,%f31}, [%g9+28672];
+
+// Wait for all shared-operand reads before reusing the W buffer.
+REUSE_WAIT:
+mbarrier.try_wait.parity.shared::cta.b64 %p0, [%r61], %r64;
+@!%p0 bra REUSE_WAIT;
+xor.b32 %r64, %r64, 1;
+
+// Convert and publish the second W tile without recopying U.
+cvt.rn.bf16x2.f32 %v0, %f1, %f0;
+cvt.rn.bf16x2.f32 %v1, %f3, %f2;
+st.shared.v2.b32 [%r15+0], {%v0,%v1};
+cvt.rn.bf16x2.f32 %v0, %f5, %f4;
+cvt.rn.bf16x2.f32 %v1, %f7, %f6;
+st.shared.v2.b32 [%r15+1024], {%v0,%v1};
+cvt.rn.bf16x2.f32 %v0, %f9, %f8;
+cvt.rn.bf16x2.f32 %v1, %f11, %f10;
+st.shared.v2.b32 [%r15+2048], {%v0,%v1};
+cvt.rn.bf16x2.f32 %v0, %f13, %f12;
+cvt.rn.bf16x2.f32 %v1, %f15, %f14;
+st.shared.v2.b32 [%r15+3072], {%v0,%v1};
+cvt.rn.bf16x2.f32 %v0, %f17, %f16;
+cvt.rn.bf16x2.f32 %v1, %f19, %f18;
+st.shared.v2.b32 [%r15+4096], {%v0,%v1};
+cvt.rn.bf16x2.f32 %v0, %f21, %f20;
+cvt.rn.bf16x2.f32 %v1, %f23, %f22;
+st.shared.v2.b32 [%r15+5120], {%v0,%v1};
+cvt.rn.bf16x2.f32 %v0, %f25, %f24;
+cvt.rn.bf16x2.f32 %v1, %f27, %f26;
+st.shared.v2.b32 [%r15+6144], {%v0,%v1};
+cvt.rn.bf16x2.f32 %v0, %f29, %f28;
+cvt.rn.bf16x2.f32 %v1, %f31, %f30;
+st.shared.v2.b32 [%r15+7168], {%v0,%v1};
+fence.proxy.async.shared::cta;
+bar.sync 0;
+tcgen05.fence::after_thread_sync;
+bra KLOOP;
+
+// Observe completion before reading the FP32 tensor accumulator.
+FINAL_WAIT:
+mbarrier.try_wait.parity.shared::cta.b64 %p0, [%r61], %r64;
+@!%p0 bra FINAL_WAIT;
+tcgen05.fence::after_thread_sync;
+
+// Each warp reads its 16 output rows in MMA-compatible register order.
+shr.u32 %r17, %r0, 5;
+shl.b32 %r18, %r17, 4;
+and.b32 %r16, %r0, 31;
+shr.u32 %r20, %r16, 4;
+shl.b32 %r20, %r20, 4;
+shl.b32 %r21, %r17, 21;
+add.u32 %r21, %r21, %r62;
+tcgen05.ld.sync.aligned.16x256b.x8.b32 {%d0,%d1,%d2,%d3,%d4,%d5,%d6,%d7,%d8,%d9,%d10,%d11,%d12,%d13,%d14,%d15,%d16,%d17,%d18,%d19,%d20,%d21,%d22,%d23,%d24,%d25,%d26,%d27,%d28,%d29,%d30,%d31}, [%r21];
+tcgen05.wait::ld.sync.aligned;
+
+// Round once to BF16 and rearrange into shared memory for vectorized stores.
+and.b32 %r32, %r16, 15;
+add.u32 %r32, %r32, %r18;
+shl.b32 %r32, %r32, 7;
+and.b32 %r33, %r16, 7;
+shl.b32 %r33, %r33, 4;
+xor.b32 %r32, %r32, %r33;
+xor.b32 %r32, %r32, %r20;
+add.u32 %r32, %r32, %r7;
+cvt.rn.bf16x2.f32 %v0, %d1, %d0;
+cvt.rn.bf16x2.f32 %v1, %d3, %d2;
+cvt.rn.bf16x2.f32 %v2, %d5, %d4;
+cvt.rn.bf16x2.f32 %v3, %d7, %d6;
+xor.b32 %r24, %r32, 0;
+stmatrix.sync.aligned.m8n8.x4.shared.b16 [%r24], {%v0,%v1,%v2,%v3};
+cvt.rn.bf16x2.f32 %v0, %d9, %d8;
+cvt.rn.bf16x2.f32 %v1, %d11, %d10;
+cvt.rn.bf16x2.f32 %v2, %d13, %d12;
+cvt.rn.bf16x2.f32 %v3, %d15, %d14;
+xor.b32 %r24, %r32, 32;
+stmatrix.sync.aligned.m8n8.x4.shared.b16 [%r24], {%v0,%v1,%v2,%v3};
+cvt.rn.bf16x2.f32 %v0, %d17, %d16;
+cvt.rn.bf16x2.f32 %v1, %d19, %d18;
+cvt.rn.bf16x2.f32 %v2, %d21, %d20;
+cvt.rn.bf16x2.f32 %v3, %d23, %d22;
+xor.b32 %r24, %r32, 64;
+stmatrix.sync.aligned.m8n8.x4.shared.b16 [%r24], {%v0,%v1,%v2,%v3};
+cvt.rn.bf16x2.f32 %v0, %d25, %d24;
+cvt.rn.bf16x2.f32 %v1, %d27, %d26;
+cvt.rn.bf16x2.f32 %v2, %d29, %d28;
+cvt.rn.bf16x2.f32 %v3, %d31, %d30;
+xor.b32 %r24, %r32, 96;
+stmatrix.sync.aligned.m8n8.x4.shared.b16 [%r24], {%v0,%v1,%v2,%v3};
+
+// All tensor reads are finished; release the tensor allocation.
+bar.sync 0;
+@%p1 tcgen05.dealloc.cta_group::1.sync.aligned.b32 %r62, 64;
+
+// The 128 threads collectively store all 4096 output elements in 16-byte vectors.
+shr.u32 %r32, %r0, 3;
+and.b32 %r33, %r0, 7;
+shl.b32 %r33, %r33, 4;
+mad.lo.u32 %r34, %r32, 256, %r33;
+mul.wide.u32 %o0, %r34, 1;
+add.u64 %g10, %g5, %o0;
+and.b32 %r34, %r32, 7;
+shl.b32 %r34, %r34, 4;
+xor.b32 %r33, %r33, %r34;
+mad.lo.u32 %r35, %r32, 128, %r33;
+add.u32 %r35, %r35, %r7;
+ld.shared.v4.b32 {%v0,%v1,%v2,%v3}, [%r35+0];
+st.global.v4.b32 [%g10+0], {%v0,%v1,%v2,%v3};
+ld.shared.v4.b32 {%v0,%v1,%v2,%v3}, [%r35+2048];
+st.global.v4.b32 [%g10+4096], {%v0,%v1,%v2,%v3};
+ld.shared.v4.b32 {%v0,%v1,%v2,%v3}, [%r35+4096];
+st.global.v4.b32 [%g10+8192], {%v0,%v1,%v2,%v3};
+ld.shared.v4.b32 {%v0,%v1,%v2,%v3}, [%r35+6144];
+st.global.v4.b32 [%g10+12288], {%v0,%v1,%v2,%v3};
+ret;
+}
