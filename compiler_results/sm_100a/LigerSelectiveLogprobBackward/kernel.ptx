@@ -1,0 +1,331 @@
+.version 8.7
+.target sm_100a
+.address_size 64
+.extern .shared .align 16 .b8 global_smem[];
+.visible .entry kernel(
+.param .u64 LOGITS_ptr, .param .u32 LOGITS_stride,
+.param .u64 TARGETS_ptr, .param .u64 GRAD_LOGPROBS_ptr,
+.param .u64 BIAS_ptr, .param .u32 n_cols, .param .f32 temperature,
+.param .u64 dummy_ptr1, .param .u64 dummy_ptr2)
+{
+.reg .pred %p<12>;
+.reg .b32 %r<32>;
+.reg .b64 %a<16>;
+.reg .f32 %f<64>;
+.reg .b16 %h<8>;
+// Resolve the row, target, and gradient scale.
+mov.u32 %r0, %tid.x;
+mov.u32 %r1, %ctaid.x;
+ld.param.u64 %a0, [LOGITS_ptr];
+ld.param.u64 %a1, [BIAS_ptr];
+ld.param.u64 %a2, [TARGETS_ptr];
+ld.param.u64 %a3, [GRAD_LOGPROBS_ptr];
+ld.param.u32 %r2, [LOGITS_stride];
+ld.param.u32 %r3, [n_cols];
+ld.param.f32 %f0, [temperature];
+mul.wide.u32 %a4, %r1, %r2;
+shl.b64 %a4, %a4, 1;
+add.u64 %a0, %a0, %a4;
+mul.wide.u32 %a4, %r1, 8;
+add.u64 %a2, %a2, %a4;
+ld.global.u64 %a5, [%a2];
+mul.wide.u32 %a4, %r1, 4;
+add.u64 %a3, %a3, %a4;
+ld.global.f32 %f1, [%a3];
+cvt.u64.u32 %a6, %r3;
+setp.ge.u64 %p0, %a5, %a6;
+setp.eq.f32 %p1, %f1, 0f00000000;
+or.pred %p0, %p0, %p1;
+@%p0 bra ZERO;
+div.rn.f32 %f0, 0f3f800000, %f0;
+mul.f32 %f1, %f1, %f0;
+cvt.u32.u64 %r4, %a5;
+// Shared storage holds the four warp partial reductions.
+mov.u32 %r10, global_smem;
+shr.u32 %r11, %r0, 5;
+mad.lo.u32 %r11, %r11, 4, %r10;
+and.b32 %r12, %r0, 31;
+setp.eq.u32 %p2, %r12, 0;
+// Online normalization processes four adjacent columns per step.
+mov.f32 %f2, 0fff800000;
+mov.f32 %f3, 0f00000000;
+shl.b32 %r5, %r0, 2;
+L1:
+setp.ge.u32 %p3, %r5, %r3;
+@%p3 bra E1;
+mul.wide.u32 %a7, %r5, 2;
+add.u64 %a8, %a0, %a7;
+add.u64 %a9, %a1, %a7;
+add.u32 %r6, %r5, 3;
+setp.lt.u32 %p5, %r6, %r3;
+@!%p5 bra TAIL1;
+ld.global.v2.b32 {%r16,%r17}, [%a8];
+ld.global.v2.b32 {%r18,%r19}, [%a9];
+mov.b32 {%h0,%h1}, %r16;
+mov.b32 {%h2,%h3}, %r17;
+mov.b32 {%h4,%h5}, %r18;
+mov.b32 {%h6,%h7}, %r19;
+bra LOAD1;
+TAIL1:
+// Mask scalar loads in the last incomplete vector.
+mov.b16 %h0, 0;
+mov.b16 %h4, 0;
+add.u32 %r6, %r5, 0;
+setp.lt.u32 %p6, %r6, %r3;
+@%p6 ld.global.b16 %h0, [%a8];
+@%p6 ld.global.b16 %h4, [%a9];
+mov.b16 %h1, 0;
+mov.b16 %h5, 0;
+add.u32 %r6, %r5, 1;
+setp.lt.u32 %p7, %r6, %r3;
+@%p7 ld.global.b16 %h1, [%a8+2];
+@%p7 ld.global.b16 %h5, [%a9+2];
+mov.b16 %h2, 0;
+mov.b16 %h6, 0;
+add.u32 %r6, %r5, 2;
+setp.lt.u32 %p8, %r6, %r3;
+@%p8 ld.global.b16 %h2, [%a8+4];
+@%p8 ld.global.b16 %h6, [%a9+4];
+mov.b16 %h3, 0;
+mov.b16 %h7, 0;
+add.u32 %r6, %r5, 3;
+setp.lt.u32 %p9, %r6, %r3;
+@%p9 ld.global.b16 %h3, [%a8+6];
+@%p9 ld.global.b16 %h7, [%a9+6];
+LOAD1:
+// Convert logits and bias separately before the float32 addition.
+cvt.f32.bf16 %f16, %h0;
+cvt.f32.bf16 %f20, %h4;
+add.f32 %f16, %f16, %f20;
+mul.f32 %f16, %f16, %f0;
+cvt.f32.bf16 %f17, %h1;
+cvt.f32.bf16 %f21, %h5;
+add.f32 %f17, %f17, %f21;
+mul.f32 %f17, %f17, %f0;
+cvt.f32.bf16 %f18, %h2;
+cvt.f32.bf16 %f22, %h6;
+add.f32 %f18, %f18, %f22;
+mul.f32 %f18, %f18, %f0;
+cvt.f32.bf16 %f19, %h3;
+cvt.f32.bf16 %f23, %h7;
+add.f32 %f19, %f19, %f23;
+mul.f32 %f19, %f19, %f0;
+// Mask absent columns out of the online softmax.
+add.u32 %r6, %r5, 0;
+setp.ge.u32 %p4, %r6, %r3;
+@%p4 mov.f32 %f16, 0fff800000;
+add.u32 %r6, %r5, 1;
+setp.ge.u32 %p4, %r6, %r3;
+@%p4 mov.f32 %f17, 0fff800000;
+add.u32 %r6, %r5, 2;
+setp.ge.u32 %p4, %r6, %r3;
+@%p4 mov.f32 %f18, 0fff800000;
+add.u32 %r6, %r5, 3;
+setp.ge.u32 %p4, %r6, %r3;
+@%p4 mov.f32 %f19, 0fff800000;
+// Rescale the running sum when its maximum increases.
+max.f32 %f4, %f16, %f17;
+max.f32 %f5, %f18, %f19;
+max.f32 %f4, %f4, %f5;
+max.f32 %f4, %f4, %f2;
+sub.f32 %f5, %f2, %f4;
+mul.f32 %f5, %f5, 0f3fb8aa3b;
+ex2.approx.f32 %f5, %f5;
+mul.f32 %f3, %f3, %f5;
+sub.f32 %f16, %f16, %f4;
+mul.f32 %f16, %f16, 0f3fb8aa3b;
+ex2.approx.f32 %f16, %f16;
+sub.f32 %f17, %f17, %f4;
+mul.f32 %f17, %f17, 0f3fb8aa3b;
+ex2.approx.f32 %f17, %f17;
+sub.f32 %f18, %f18, %f4;
+mul.f32 %f18, %f18, 0f3fb8aa3b;
+ex2.approx.f32 %f18, %f18;
+sub.f32 %f19, %f19, %f4;
+mul.f32 %f19, %f19, 0f3fb8aa3b;
+ex2.approx.f32 %f19, %f19;
+add.f32 %f16, %f16, %f17;
+add.f32 %f18, %f18, %f19;
+add.f32 %f16, %f16, %f18;
+add.f32 %f3, %f3, %f16;
+mov.f32 %f2, %f4;
+add.u32 %r5, %r5, 512;
+bra L1;
+E1:
+mov.f32 %f7, %f2;
+// Reduce within warps, then combine four shared warp maxima.
+shfl.sync.bfly.b32 %f10, %f2, 16, 31, -1;
+max.f32 %f2, %f2, %f10;
+shfl.sync.bfly.b32 %f10, %f2, 8, 31, -1;
+max.f32 %f2, %f2, %f10;
+shfl.sync.bfly.b32 %f10, %f2, 4, 31, -1;
+max.f32 %f2, %f2, %f10;
+shfl.sync.bfly.b32 %f10, %f2, 2, 31, -1;
+max.f32 %f2, %f2, %f10;
+shfl.sync.bfly.b32 %f10, %f2, 1, 31, -1;
+max.f32 %f2, %f2, %f10;
+@%p2 st.shared.f32 [%r11], %f2;
+bar.sync 0;
+ld.shared.f32 %f2, [%r10];
+ld.shared.f32 %f10, [%r10+4];
+max.f32 %f2, %f2, %f10;
+ld.shared.f32 %f10, [%r10+8];
+max.f32 %f2, %f2, %f10;
+ld.shared.f32 %f10, [%r10+12];
+max.f32 %f2, %f2, %f10;
+bar.sync 0;
+// Rescale thread-local sums to the CTA maximum.
+sub.f32 %f7, %f7, %f2;
+mul.f32 %f7, %f7, 0f3fb8aa3b;
+ex2.approx.f32 %f7, %f7;
+mul.f32 %f3, %f3, %f7;
+// Reduce the denominator across all four warps.
+shfl.sync.bfly.b32 %f10, %f3, 16, 31, -1;
+add.f32 %f3, %f3, %f10;
+shfl.sync.bfly.b32 %f10, %f3, 8, 31, -1;
+add.f32 %f3, %f3, %f10;
+shfl.sync.bfly.b32 %f10, %f3, 4, 31, -1;
+add.f32 %f3, %f3, %f10;
+shfl.sync.bfly.b32 %f10, %f3, 2, 31, -1;
+add.f32 %f3, %f3, %f10;
+shfl.sync.bfly.b32 %f10, %f3, 1, 31, -1;
+add.f32 %f3, %f3, %f10;
+@%p2 st.shared.f32 [%r11], %f3;
+bar.sync 0;
+ld.shared.f32 %f3, [%r10];
+ld.shared.f32 %f10, [%r10+4];
+add.f32 %f3, %f3, %f10;
+ld.shared.f32 %f10, [%r10+8];
+add.f32 %f3, %f3, %f10;
+ld.shared.f32 %f10, [%r10+12];
+add.f32 %f3, %f3, %f10;
+bar.sync 0;
+rcp.approx.f32 %f3, %f3;
+// Store target and non-target gradients without overlapping writes.
+shl.b32 %r5, %r0, 2;
+L3:
+setp.ge.u32 %p3, %r5, %r3;
+@%p3 bra DONE;
+mul.wide.u32 %a7, %r5, 2;
+add.u64 %a8, %a0, %a7;
+add.u64 %a9, %a1, %a7;
+add.u32 %r6, %r5, 3;
+setp.lt.u32 %p5, %r6, %r3;
+@!%p5 bra TAIL3;
+ld.global.v2.b32 {%r16,%r17}, [%a8];
+ld.global.v2.b32 {%r18,%r19}, [%a9];
+mov.b32 {%h0,%h1}, %r16;
+mov.b32 {%h2,%h3}, %r17;
+mov.b32 {%h4,%h5}, %r18;
+mov.b32 {%h6,%h7}, %r19;
+bra LOAD3;
+TAIL3:
+// Preserve all boundary masks on the final vector.
+mov.b16 %h0, 0;
+mov.b16 %h4, 0;
+add.u32 %r6, %r5, 0;
+setp.lt.u32 %p6, %r6, %r3;
+@%p6 ld.global.b16 %h0, [%a8];
+@%p6 ld.global.b16 %h4, [%a9];
+mov.b16 %h1, 0;
+mov.b16 %h5, 0;
+add.u32 %r6, %r5, 1;
+setp.lt.u32 %p7, %r6, %r3;
+@%p7 ld.global.b16 %h1, [%a8+2];
+@%p7 ld.global.b16 %h5, [%a9+2];
+mov.b16 %h2, 0;
+mov.b16 %h6, 0;
+add.u32 %r6, %r5, 2;
+setp.lt.u32 %p8, %r6, %r3;
+@%p8 ld.global.b16 %h2, [%a8+4];
+@%p8 ld.global.b16 %h6, [%a9+4];
+mov.b16 %h3, 0;
+mov.b16 %h7, 0;
+add.u32 %r6, %r5, 3;
+setp.lt.u32 %p9, %r6, %r3;
+@%p9 ld.global.b16 %h3, [%a8+6];
+@%p9 ld.global.b16 %h7, [%a9+6];
+LOAD3:
+// Reconstruct scaled logits from the unchanged input values.
+cvt.f32.bf16 %f16, %h0;
+cvt.f32.bf16 %f20, %h4;
+add.f32 %f16, %f16, %f20;
+mul.f32 %f16, %f16, %f0;
+cvt.f32.bf16 %f17, %h1;
+cvt.f32.bf16 %f21, %h5;
+add.f32 %f17, %f17, %f21;
+mul.f32 %f17, %f17, %f0;
+cvt.f32.bf16 %f18, %h2;
+cvt.f32.bf16 %f22, %h6;
+add.f32 %f18, %f18, %f22;
+mul.f32 %f18, %f18, %f0;
+cvt.f32.bf16 %f19, %h3;
+cvt.f32.bf16 %f23, %h7;
+add.f32 %f19, %f19, %f23;
+mul.f32 %f19, %f19, %f0;
+// Use g/temperature times (1-p) only for the target.
+sub.f32 %f16, %f16, %f2;
+mul.f32 %f16, %f16, 0f3fb8aa3b;
+ex2.approx.f32 %f16, %f16;
+mul.f32 %f16, %f16, %f3;
+neg.f32 %f20, %f16;
+add.u32 %r6, %r5, 0;
+setp.eq.u32 %p4, %r6, %r4;
+@%p4 sub.f32 %f20, 0f3f800000, %f16;
+mul.f32 %f20, %f20, %f1;
+sub.f32 %f17, %f17, %f2;
+mul.f32 %f17, %f17, 0f3fb8aa3b;
+ex2.approx.f32 %f17, %f17;
+mul.f32 %f17, %f17, %f3;
+neg.f32 %f21, %f17;
+add.u32 %r6, %r5, 1;
+setp.eq.u32 %p4, %r6, %r4;
+@%p4 sub.f32 %f21, 0f3f800000, %f17;
+mul.f32 %f21, %f21, %f1;
+sub.f32 %f18, %f18, %f2;
+mul.f32 %f18, %f18, 0f3fb8aa3b;
+ex2.approx.f32 %f18, %f18;
+mul.f32 %f18, %f18, %f3;
+neg.f32 %f22, %f18;
+add.u32 %r6, %r5, 2;
+setp.eq.u32 %p4, %r6, %r4;
+@%p4 sub.f32 %f22, 0f3f800000, %f18;
+mul.f32 %f22, %f22, %f1;
+sub.f32 %f19, %f19, %f2;
+mul.f32 %f19, %f19, 0f3fb8aa3b;
+ex2.approx.f32 %f19, %f19;
+mul.f32 %f19, %f19, %f3;
+neg.f32 %f23, %f19;
+add.u32 %r6, %r5, 3;
+setp.eq.u32 %p4, %r6, %r4;
+@%p4 sub.f32 %f23, 0f3f800000, %f19;
+mul.f32 %f23, %f23, %f1;
+// Pack pairs of rounded bfloat16 gradients for vector stores.
+cvt.rn.bf16x2.f32 %r16, %f21, %f20;
+cvt.rn.bf16x2.f32 %r17, %f23, %f22;
+@%p5 st.global.v2.b32 [%a8], {%r16,%r17};
+@%p5 bra NEXT3;
+mov.b32 {%h0,%h1}, %r16;
+mov.b32 {%h2,%h3}, %r17;
+@%p6 st.global.b16 [%a8], %h0;
+@%p7 st.global.b16 [%a8+2], %h1;
+@%p8 st.global.b16 [%a8+4], %h2;
+@%p9 st.global.b16 [%a8+6], %h3;
+NEXT3:
+add.u32 %r5, %r5, 512;
+bra L3;
+// Invalid rows are zeroed without reading logits or bias.
+ZERO:
+mov.u32 %r5, %r0;
+ZLOOP:
+setp.ge.u32 %p3, %r5, %r3;
+@%p3 bra DONE;
+mul.wide.u32 %a7, %r5, 2;
+add.u64 %a8, %a0, %a7;
+mov.b16 %h2, 0;
+st.global.b16 [%a8], %h2;
+add.u32 %r5, %r5, 128;
+bra ZLOOP;
+DONE:
+ret;
+}

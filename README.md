@@ -145,6 +145,18 @@ python -m remeasure_candidate \
   --output output/sm_100a/Convolution2DFloat8Kernel_1.json
 ```
 
+The B200 archive includes the fastest verified SelectiveLogprob candidates from
+the November 7, 2026 rebuttal traces. Neither run produced a final summary.
+
+| Kernel | Run timestamp | Verifier call | Speedup over Triton |
+| --- | --- | --- | --- |
+| [Forward](compiler_results/sm_100a/LigerSelectiveLogprobForward/kernel.result.json) | `261107222915` | `004` | 2.0905x |
+| [Backward](compiler_results/sm_100a/LigerSelectiveLogprobBackward/kernel.result.json) | `261107223747` | `003` | 1.2633x |
+
+For these two results, use PTX Gym revision `a747094e4` to remeasure on a B200.
+The archived PTX expects `n_cols` and `temperature` as runtime arguments.
+The current kernels treat both as compile-time constants.
+
 **NVIDIA H100 (`sm_90a`)**
 
 ```bash
