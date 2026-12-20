@@ -13,6 +13,13 @@ COST_LOG_PATH = Path(__file__).resolve().parent.parent / "costs.txt"
 _PRICING_PER_1M_TOKENS = {
     # Price estimates in USD per 1M tokens.
     # Keep these aligned with provider pricing pages.
+    "gpt-6.3-astra": {
+        "input": 8.00,
+        "cached_input": 0.40,
+        "cache_write": 10.00,
+        "cache_write_12h": 20.00,
+        "output": 40.00,
+    },
     "gpt-6-astra": {
         "input": 10.00,
         "cached_input": 1.00,
@@ -122,6 +129,17 @@ _PRICING_PER_1M_TOKENS = {
     },
 }
 
+# https://developers.openai.com/api/docs/models/gpt-6.3-astra
+_GPT_63_ASTRA_LONG = MappingProxyType(
+    {
+        "input": 16.00,
+        "cached_input": 0.80,
+        "cache_write": 20.00,
+        "cache_write_12h": 40.00,
+        "output": 60.00,
+    }
+)
+
 PRICING_PER_1M_TOKENS = MappingProxyType(
     {
         model: MappingProxyType(pricing)
@@ -138,7 +156,9 @@ class TokenCounts:
     cache_write_tokens: int = 0
 
 
-def get_pricing(model):
+def get_pricing(model, *, input_tokens=0):
+    if model == "gpt-6.3-astra" and input_tokens > 272_000:
+        return _GPT_63_ASTRA_LONG
     return PRICING_PER_1M_TOKENS.get(model)
 
 
@@ -149,8 +169,8 @@ def get_price(model, token_type):
     return pricing.get(token_type)
 
 
-def estimate_token_cost(model, token_counts):
-    pricing = get_pricing(model)
+def estimate_token_cost(model, token_counts, *, cache_write_12h_tokens=0):
+    pricing = get_pricing(model, input_tokens=token_counts.input_tokens)
     if pricing is None:
         return None
 
@@ -162,11 +182,14 @@ def estimate_token_cost(model, token_counts):
     )
     cached_input_price = pricing.get("cached_input", pricing["input"])
     cache_write_price = pricing.get("cache_write", 0.0)
+    write_12h_price = pricing.get("cache_write_12h", cache_write_price)
+    write_12h_tokens = min(cache_write_12h_tokens, token_counts.cache_write_tokens)
 
     return (
         uncached_input_tokens * pricing["input"]
         + token_counts.cached_input_tokens * cached_input_price
-        + token_counts.cache_write_tokens * cache_write_price
+        + (token_counts.cache_write_tokens - write_12h_tokens) * cache_write_price
+        + write_12h_tokens * write_12h_price
         + token_counts.output_tokens * pricing["output"]
     ) / 1_000_000
 
@@ -229,6 +252,12 @@ def estimate_response_cost(response, model):
             output_tokens=output_tokens,
             cached_input_tokens=cached_input_tokens,
             cache_write_tokens=cache_write_tokens,
+        ),
+        cache_write_12h_tokens=_get_nested_int(
+            usage,
+            "input_tokens_details",
+            "cache_write_tokens_details",
+            "ttl_12h_tokens",
         ),
     )
     return token_cost, _token_count_summary(
