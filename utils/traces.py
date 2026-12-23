@@ -544,16 +544,19 @@ def record_tool_call(
         encoding="utf-8",
     )
     if successful:
-        speedup_suffix = "unverified"
+        assembly = verified_ptx
+        suffix = "unverified"
         if isinstance(speedup_vs_triton, (int, float)) and math.isfinite(
             speedup_vs_triton
         ):
-            speedup_suffix = f"speedup_vs_triton_{speedup_vs_triton:.4f}x"
-        filename = f"{artifact_prefix}_{speedup_suffix}{assembly_extension()}"
-        (tool_output_path / filename).write_text(
-            verified_ptx,
-            encoding="utf-8",
-        )
+            suffix = f"speedup_vs_triton_{speedup_vs_triton:.4f}x"
+    elif resulting_payload and resulting_payload.get("ptx"):
+        assembly = resulting_payload["ptx"]
+        suffix = "failed"
+    else:
+        return
+    filename = f"{artifact_prefix}_{suffix}{assembly_extension()}"
+    (tool_output_path / filename).write_text(assembly, encoding="utf-8")
 
 
 def _artifact_stem(

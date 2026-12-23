@@ -136,9 +136,9 @@ def _run_ptx_tool(tool_name, arguments, verifier, workspace):
             return json.dumps({"error": str(error)}), None, None, None
         evaluation = verifier.evaluate(payload)
         output = _launch_verifier_output(evaluation, payload)
+        resulting_payload = payload.to_launch_dict()
         if evaluation.passed:
-            resulting_payload = arguments
-            verified_ptx = arguments["ptx"]
+            verified_ptx = payload.ptx
             speedup_vs_triton = evaluation.speedup_vs_triton
     elif tool_name == "apply_ptx_patch" and workspace is not None:
         try:
