@@ -1,0 +1,28 @@
+{
+  "kernel": "kernel",
+  "grid": [4, 16, 16],
+  "block": [512, 1, 1],
+  "dynamic_shared_bytes": 32768,
+  "arrays": [
+    {"name": "q", "kind": "in", "dtype": "f16", "shape": [16, 16, 1024, 64]},
+    {"name": "k", "kind": "in", "dtype": "f16", "shape": [16, 16, 1024, 64]},
+    {"name": "v", "kind": "in", "dtype": "f16", "shape": [16, 16, 1024, 64]},
+    {"name": "log_lambda", "kind": "in", "dtype": "f32", "shape": [16, 16, 1024]},
+    {"name": "l", "kind": "out", "dtype": "f32", "shape": [16, 16, 1024]},
+    {"name": "o", "kind": "out", "dtype": "f16", "shape": [16, 16, 1024, 64]}
+  ],
+  "params": [
+    {"ptr": "q"},
+    {"ptr": "k"},
+    {"ptr": "v"},
+    {"ptr": "log_lambda"},
+    {"ptr": "l"},
+    {"ptr": "o"},
+    {"name": "global_scratch_low", "int": 0},
+    {"name": "global_scratch_high", "int": 0},
+    {"name": "profile_scratch_low", "int": 0},
+    {"name": "profile_scratch_high", "int": 0}
+  ],
+  "spec": "kernel.spec",
+  "dims": {"T": 1024, "D": 64, "R": 256}
+}

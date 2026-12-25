@@ -1,0 +1,27 @@
+{
+  "kernel": "kernel",
+  "spec": "kernel.spec",
+  "dims": {"R": 1, "N": 32000},
+  "grid": [4096, 1, 1],
+  "block": [256, 1, 1],
+  "dynamic_shared_bytes": 16,
+  "arrays": [
+    {"name": "logits", "kind": "in", "dtype": "bf16", "shape": [4096, 32000]},
+    {"name": "targets", "kind": "in", "dtype": "i64", "shape": [4096]},
+    {"name": "logprobs", "kind": "out", "dtype": "f32", "shape": [4096]},
+    {"name": "log_z", "kind": "out", "dtype": "f32", "shape": [4096]},
+    {"name": "bias", "kind": "in", "dtype": "bf16", "shape": [32000]}
+  ],
+  "params": [
+    {"ptr": "logits"},
+    {"name": "logits_stride", "int": 32000},
+    {"ptr": "targets"},
+    {"ptr": "logprobs"},
+    {"ptr": "log_z"},
+    {"ptr": "bias"},
+    {"name": "global_scratch_low", "int": 0},
+    {"name": "global_scratch_high", "int": 0},
+    {"name": "profile_scratch_low", "int": 0},
+    {"name": "profile_scratch_high", "int": 0}
+  ]
+}

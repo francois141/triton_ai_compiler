@@ -1,0 +1,19 @@
+{
+  "source": "261221235735_FlashAttentionNeurIPS2022Forward_gpt-6-astra_max/iteration_001_candidate_01_try_00_candidate_speedup_vs_triton_0.9556x.json",
+  "gpu_type": "AMD Instinct MI350X",
+  "speedup_vs_triton": 0.9555939241250438,
+  "ptx_hyperparameters": {
+    "num_threads_x": 256,
+    "num_threads_y": 1,
+    "num_threads_z": 1
+  },
+  "autotune_metrics": {
+    "operator": "FlashAttentionNeurIPS2022Forward",
+    "selected_config": {
+      "block_m": 128,
+      "block_n": 128,
+      "num_warps": 4,
+      "num_stages": 3
+    }
+  }
+}

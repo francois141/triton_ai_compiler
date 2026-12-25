@@ -1,0 +1,20 @@
+{
+  "source": "261222070155_FracChunkReadoutForward_gpt-6-astra_max/final_speedup_vs_triton_1.0618x.json",
+  "gpu_type": "AMD Instinct MI350X",
+  "speedup_vs_triton": 1.0617825774739214,
+  "ptx_hyperparameters": {
+    "num_threads_x": 256,
+    "num_threads_y": 1,
+    "num_threads_z": 1
+  },
+  "autotune_metrics": {
+    "operator": "FracChunkReadoutForward",
+    "selected_config": {
+      "block_size_m": 64,
+      "block_size_n": 128,
+      "block_size_k": 64,
+      "num_warps": 4,
+      "num_stages": 2
+    }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "source": "261223012233_LigerSelectiveLogprobForward_gpt-6-astra_max/final_speedup_vs_triton_1.7740x.json",
+  "gpu_type": "AMD Instinct MI350X",
+  "speedup_vs_triton": 1.7739561576951015,
+  "ptx_hyperparameters": {
+    "num_threads_x": 256,
+    "num_threads_y": 1,
+    "num_threads_z": 1
+  },
+  "autotune_metrics": {
+    "operator": "LigerSelectiveLogprobForward",
+    "selected_config": {
+      "block_n": 8192,
+      "num_warps": 4
+    }
+  }
+}

@@ -10,3 +10,4 @@
 [submodule "revolta"]
 	path = revolta
 	url = https://github.com/francois141/revolta.git
+	branch = tmp_taic

@@ -1,0 +1,19 @@
+{
+  "source": "261223051505_ForgettingAttentionICLR2025Forward_gpt-6-astra_max/final_speedup_vs_triton_1.1060x.json",
+  "gpu_type": "AMD Instinct MI350X",
+  "speedup_vs_triton": 1.1059783683040445,
+  "ptx_hyperparameters": {
+    "num_threads_x": 512,
+    "num_threads_y": 1,
+    "num_threads_z": 1
+  },
+  "autotune_metrics": {
+    "operator": "ForgettingAttentionICLR2025Forward",
+    "selected_config": {
+      "block_m": 256,
+      "block_n": 64,
+      "num_warps": 8,
+      "num_stages": 3
+    }
+  }
+}

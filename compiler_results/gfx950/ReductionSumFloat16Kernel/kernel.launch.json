@@ -3,6 +3,7 @@
   "grid": [2, 256, 1],
   "block": [512, 1, 1],
   "dynamic_shared_bytes": 32,
+  "zeroed_f32_outputs": ["output"],
   "arrays": [
     {"name": "x", "kind": "in", "dtype": "f16", "shape": [256, 4096]},
     {"name": "output", "kind": "out", "dtype": "f32", "shape": [256]}

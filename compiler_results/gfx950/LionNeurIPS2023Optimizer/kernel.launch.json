@@ -1,0 +1,22 @@
+{
+  "kernel": "kernel",
+  "grid": [512, 1, 1],
+  "block": [256, 1, 1],
+  "dynamic_shared_bytes": 0,
+  "arrays": [
+    {"name": "p", "kind": "inout", "dtype": "f32", "shape": [1048576]},
+    {"name": "grad", "kind": "in", "dtype": "f32", "shape": [1048576]},
+    {"name": "avg", "kind": "inout", "dtype": "f32", "shape": [1048576]}
+  ],
+  "params": [
+    {"ptr": "p"},
+    {"ptr": "grad"},
+    {"ptr": "avg"},
+    {"name": "global_scratch_low", "int": 0},
+    {"name": "global_scratch_high", "int": 0},
+    {"name": "profile_scratch_low", "int": 0},
+    {"name": "profile_scratch_high", "int": 0}
+  ],
+  "spec": "../../sm_100a/LionNeurIPS2023Optimizer/kernel.spec",
+  "dims": {"N": 2048}
+}

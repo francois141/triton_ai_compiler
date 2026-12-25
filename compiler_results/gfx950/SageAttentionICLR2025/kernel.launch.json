@@ -1,0 +1,32 @@
+{
+  "kernel": "kernel",
+  "spec": "kernel.spec",
+  "dims": {"Q_BLOCKS": 1, "K_BLOCKS": 2, "R": 128, "T": 128, "D": 64},
+  "grid": [8, 16, 16],
+  "block": [256, 1, 1],
+  "dynamic_shared_bytes": 24576,
+  "arrays": [
+    {"name": "q", "kind": "in", "dtype": "i8", "shape": [16, 16, 1024, 64]},
+    {"name": "k", "kind": "in", "dtype": "i8", "shape": [16, 2, 128, 64]},
+    {"name": "v", "kind": "in", "dtype": "f16", "shape": [16, 2, 128, 64]},
+    {"name": "q_scale", "kind": "in", "dtype": "f32", "shape": [16, 16, 8]},
+    {"name": "k_scale", "kind": "in", "dtype": "f32", "shape": [16, 2, 2]},
+    {"name": "o", "kind": "out", "dtype": "f16", "shape": [16, 16, 1024, 64]},
+    {"name": "mask", "kind": "in", "dtype": "i8", "shape": [1]},
+    {"name": "lse", "kind": "out", "dtype": "f32", "shape": [1]}
+  ],
+  "params": [
+    {"ptr": "q"},
+    {"ptr": "k"},
+    {"ptr": "v"},
+    {"ptr": "q_scale"},
+    {"ptr": "k_scale"},
+    {"ptr": "o"},
+    {"ptr": "mask"},
+    {"ptr": "lse"},
+    {"name": "global_scratch_low", "int": 0},
+    {"name": "global_scratch_high", "int": 0},
+    {"name": "profile_scratch_low", "int": 0},
+    {"name": "profile_scratch_high", "int": 0}
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "source": "261221234342_LionNeurIPS2023Optimizer_gpt-6-astra_medium/iteration_000_candidate_00_try_00_initial_candidate_speedup_vs_triton_1.0124x.json",
+  "gpu_type": "AMD Instinct MI350X",
+  "speedup_vs_triton": 1.0124490156839256,
+  "ptx_hyperparameters": {
+    "num_threads_x": 256,
+    "num_threads_y": 1,
+    "num_threads_z": 1
+  },
+  "autotune_metrics": {
+    "operator": "LionNeurIPS2023Optimizer",
+    "selected_config": {
+      "block_size": 2048,
+      "num_warps": 4
+    }
+  }
+}

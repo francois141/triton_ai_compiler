@@ -1,0 +1,28 @@
+{
+  "kernel": "kernel",
+  "grid": [2, 64, 16],
+  "block": [256, 1, 1],
+  "dynamic_shared_bytes": 32768,
+  "arrays": [
+    {"name": "u", "kind": "in", "dtype": "bf16", "shape": [16, 8192, 128]},
+    {"name": "c", "kind": "in", "dtype": "bf16", "shape": [16, 8192, 16]},
+    {"name": "state", "kind": "in", "dtype": "f32", "shape": [16, 64, 128, 16]},
+    {"name": "w", "kind": "in", "dtype": "f32", "shape": [16, 64, 128, 128]},
+    {"name": "rho", "kind": "in", "dtype": "f32", "shape": [16, 8192, 16]},
+    {"name": "h", "kind": "out", "dtype": "bf16", "shape": [16, 8192, 128]}
+  ],
+  "params": [
+    {"ptr": "u"},
+    {"ptr": "c"},
+    {"ptr": "state"},
+    {"ptr": "w"},
+    {"ptr": "rho"},
+    {"ptr": "h"},
+    {"name": "global_scratch_low", "int": 0},
+    {"name": "global_scratch_high", "int": 0},
+    {"name": "profile_scratch_low", "int": 0},
+    {"name": "profile_scratch_high", "int": 0}
+  ],
+  "spec": "../../sm_100a/FracChunkReadoutForward/kernel.spec",
+  "dims": {"T": 128, "R": 128, "M": 16, "TT": 64, "TR": 128}
+}

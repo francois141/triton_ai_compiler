@@ -1,0 +1,36 @@
+{
+  "kernel": "kernel",
+  "grid": [4, 64, 8],
+  "block": [64, 1, 1],
+  "dynamic_shared_bytes": 24736,
+  "arrays": [
+    {"name": "cb", "kind": "in", "dtype": "f32", "shape": [4, 16, 2, 128, 128]},
+    {"name": "x", "kind": "in", "dtype": "f16", "shape": [4, 2048, 8, 128]},
+    {"name": "z", "kind": "in", "dtype": "f16", "shape": [4, 2048, 8, 128]},
+    {"name": "out", "kind": "out", "dtype": "f16", "shape": [4, 2048, 8, 128]},
+    {"name": "out_x", "kind": "out", "dtype": "f16", "shape": [4, 2048, 8, 128]},
+    {"name": "dt", "kind": "in", "dtype": "f32", "shape": [4, 8, 16, 128]},
+    {"name": "da", "kind": "in", "dtype": "f32", "shape": [4, 8, 16, 128]},
+    {"name": "seq", "kind": "in", "dtype": "i32", "shape": [2048]},
+    {"name": "c", "kind": "in", "dtype": "f16", "shape": [4, 2048, 2, 32]},
+    {"name": "state", "kind": "in", "dtype": "f32", "shape": [4, 16, 8, 128, 32]},
+    {"name": "d", "kind": "in", "dtype": "f32", "shape": [8, 128]}
+  ],
+  "params": [
+    {"ptr": "cb"},
+    {"ptr": "x"},
+    {"ptr": "z"},
+    {"ptr": "out"},
+    {"ptr": "out_x"},
+    {"ptr": "dt"},
+    {"ptr": "da"},
+    {"ptr": "seq"},
+    {"ptr": "c"},
+    {"ptr": "state"},
+    {"ptr": "d"},
+    {"int": 0},
+    {"int": 0}
+  ],
+  "spec": "kernel.spec",
+  "dims": {"T": 128, "H": 8, "G": 2, "D": 128, "N": 32, "TT": 32}
+}

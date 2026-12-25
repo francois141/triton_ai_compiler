@@ -1,0 +1,23 @@
+{
+  "kernel": "kernel",
+  "spec": "../MatrixMultiplicationFloat16/kernel.spec",
+  "dims": {"M": 4096, "N": 4096, "K": 4096, "TM": 256, "TN": 256},
+  "packed_sign_columns": {"b": 4096},
+  "grid": [256, 1, 1],
+  "block": [512, 1, 1],
+  "dynamic_shared_bytes": 65536,
+  "arrays": [
+    {"name": "a", "kind": "in", "dtype": "f16", "shape": [4096, 4096]},
+    {"name": "b", "kind": "in", "dtype": "i32", "shape": [128, 4096]},
+    {"name": "c", "kind": "out", "dtype": "f16", "shape": [4096, 4096]}
+  ],
+  "params": [
+    {"ptr": "a"},
+    {"ptr": "b"},
+    {"ptr": "c"},
+    {"name": "global_scratch_low", "int": 0},
+    {"name": "global_scratch_high", "int": 0},
+    {"name": "profile_scratch_low", "int": 0},
+    {"name": "profile_scratch_high", "int": 0}
+  ]
+}

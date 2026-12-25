@@ -1,0 +1,20 @@
+{
+  "source": "261222032745_FlashSinkhornFusedSchurMatvec_gpt-6-astra_max/iteration_001_candidate_01_try_00_candidate_speedup_vs_triton_4.3431x.json",
+  "gpu_type": "AMD Instinct MI350X",
+  "speedup_vs_triton": 4.343090423973153,
+  "ptx_hyperparameters": {
+    "num_threads_x": 256,
+    "num_threads_y": 1,
+    "num_threads_z": 1
+  },
+  "autotune_metrics": {
+    "operator": "FlashSinkhornFusedSchurMatvec",
+    "selected_config": {
+      "block_m": 32,
+      "block_n": 16,
+      "block_k": 64,
+      "num_warps": 4,
+      "num_stages": 2
+    }
+  }
+}

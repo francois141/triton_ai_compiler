@@ -1,0 +1,20 @@
+{
+  "source": "261222014601_BitDeltaNeurIPS2024Matmul_gpt-6-astra_max/final_speedup_vs_triton_1.4208x.json",
+  "gpu_type": "AMD Instinct MI350X",
+  "speedup_vs_triton": 1.420795986028031,
+  "ptx_hyperparameters": {
+    "num_threads_x": 512,
+    "num_threads_y": 1,
+    "num_threads_z": 1
+  },
+  "autotune_metrics": {
+    "operator": "BitDeltaNeurIPS2024Matmul",
+    "selected_config": {
+      "block_size_m": 256,
+      "block_size_n": 256,
+      "block_size_k": 64,
+      "num_warps": 8,
+      "num_stages": 2
+    }
+  }
+}

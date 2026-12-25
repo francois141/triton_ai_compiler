@@ -1,0 +1,28 @@
+{
+  "kernel": "kernel",
+  "grid": [1, 512, 8],
+  "block": [512, 1, 1],
+  "dynamic_shared_bytes": 32768,
+  "arrays": [
+    {"name": "x", "kind": "in", "dtype": "f16", "shape": [64, 2048, 8, 64]},
+    {"name": "b", "kind": "in", "dtype": "f16", "shape": [64, 2048, 4, 128]},
+    {"name": "state", "kind": "out", "dtype": "f32", "shape": [64, 8, 8, 64, 128]},
+    {"name": "dt", "kind": "in", "dtype": "f32", "shape": [64, 8, 8, 256]},
+    {"name": "da", "kind": "in", "dtype": "f32", "shape": [64, 8, 8, 256]},
+    {"name": "seq", "kind": "in", "dtype": "i32", "shape": [2048]}
+  ],
+  "params": [
+    {"ptr": "x"},
+    {"ptr": "b"},
+    {"ptr": "state"},
+    {"ptr": "dt"},
+    {"ptr": "da"},
+    {"ptr": "seq"},
+    {"name": "global_scratch_low", "int": 0},
+    {"name": "global_scratch_high", "int": 0},
+    {"name": "profile_scratch_low", "int": 0},
+    {"name": "profile_scratch_high", "int": 0}
+  ],
+  "spec": "../../sm_100a/Mamba2ChunkStateForward/kernel.spec",
+  "dims": {"T": 256, "H": 8, "G": 4, "D": 64, "N": 128}
+}

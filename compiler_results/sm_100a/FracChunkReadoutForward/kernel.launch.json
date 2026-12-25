@@ -1,0 +1,26 @@
+{
+  "kernel": "kernel",
+  "grid": [4, 64, 16],
+  "block": [128, 1, 1],
+  "dynamic_shared_bytes": 28696,
+  "arrays": [
+    {"name": "u", "kind": "in", "dtype": "bf16", "shape": [16, 8192, 128]},
+    {"name": "c", "kind": "in", "dtype": "bf16", "shape": [16, 8192, 16]},
+    {"name": "state", "kind": "in", "dtype": "f32", "shape": [16, 64, 128, 16]},
+    {"name": "w", "kind": "in", "dtype": "f32", "shape": [16, 64, 128, 128]},
+    {"name": "rho", "kind": "in", "dtype": "f32", "shape": [16, 8192, 16]},
+    {"name": "h", "kind": "out", "dtype": "bf16", "shape": [16, 8192, 128]}
+  ],
+  "params": [
+    {"ptr": "u"},
+    {"ptr": "c"},
+    {"ptr": "state"},
+    {"ptr": "w"},
+    {"ptr": "rho"},
+    {"ptr": "h"},
+    {"int": 0},
+    {"int": 0}
+  ],
+  "spec": "kernel.spec",
+  "dims": {"T": 128, "R": 128, "M": 16, "TT": 64, "TR": 64}
+}

@@ -1,0 +1,30 @@
+{
+  "kernel": "kernel",
+  "grid": [1, 4096, 1],
+  "block": [256, 1, 1],
+  "dynamic_shared_bytes": 16384,
+  "arrays": [
+    {"name": "q", "kind": "in", "dtype": "f16", "shape": [64, 64, 128, 64]},
+    {"name": "k", "kind": "in", "dtype": "f16", "shape": [64, 64, 128, 64]},
+    {"name": "v", "kind": "in", "dtype": "f16", "shape": [64, 64, 128, 64]},
+    {"name": "bias", "kind": "in", "dtype": "f16", "shape": [1]},
+    {"name": "o", "kind": "out", "dtype": "f16", "shape": [64, 64, 128, 64]},
+    {"name": "lse", "kind": "out", "dtype": "f32", "shape": [64, 64, 128]},
+    {"name": "tmp", "kind": "out", "dtype": "f32", "shape": [64, 64, 128]}
+  ],
+  "params": [
+    {"ptr": "q"},
+    {"ptr": "k"},
+    {"ptr": "v"},
+    {"ptr": "bias"},
+    {"ptr": "o"},
+    {"ptr": "lse"},
+    {"ptr": "tmp"},
+    {"name": "global_scratch_low", "int": 0},
+    {"name": "global_scratch_high", "int": 0},
+    {"name": "profile_scratch_low", "int": 0},
+    {"name": "profile_scratch_high", "int": 0}
+  ],
+  "spec": "../../sm_100a/FlashAttentionNeurIPS2022Forward/kernel.spec",
+  "dims": {"T": 128, "D": 64, "R": 128}
+}

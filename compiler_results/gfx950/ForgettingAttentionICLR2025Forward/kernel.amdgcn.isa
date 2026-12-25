@@ -1,0 +1,644 @@
+	.amdgcn_target "amdgcn-amd-amdhsa--gfx950"
+	.amdhsa_code_object_version 5
+	.text
+	.globl	kernel
+	.p2align	8
+	.type	kernel,@function
+kernel:
+.Lfunc_begin0:
+	s_load_dwordx2 s[2:3], s[0:1], 0x0
+	s_load_dwordx8 s[4:11], s[0:1], 0x8
+	s_load_dwordx4 s[12:15], s[0:1], 0x28
+	s_waitcnt lgkmcnt(0)
+	s_branch .LBB0_0
+.Ltmp0:
+	.p2align	8
+.LBB0_0:
+; Fold the batch, head, and query-block offsets into the pointers.
+s_lshl_b32 s0, s18, 4
+s_add_u32 s0, s0, s17
+s_lshl_b32 s1, s0, 17
+s_add_u32 s2, s2, s1
+s_addc_u32 s3, s3, 0
+s_add_u32 s4, s4, s1
+s_addc_u32 s5, s5, 0
+s_add_u32 s6, s6, s1
+s_addc_u32 s7, s7, 0
+s_add_u32 s12, s12, s1
+s_addc_u32 s13, s13, 0
+s_lshl_b32 s1, s16, 15
+s_add_u32 s2, s2, s1
+s_addc_u32 s3, s3, 0
+s_add_u32 s12, s12, s1
+s_addc_u32 s13, s13, 0
+s_lshl_b32 s0, s0, 12
+s_add_u32 s8, s8, s0
+s_addc_u32 s9, s9, 0
+s_add_u32 s10, s10, s0
+s_addc_u32 s11, s11, 0
+s_lshl_b32 s1, s16, 10
+s_add_u32 s10, s10, s1
+s_addc_u32 s11, s11, 0
+s_add_u32 s20, s8, s1
+s_addc_u32 s21, s9, 0
+s_mov_b32 s24, 0x3e38aa3b
+s_mov_b32 s25, s24
+s_mov_b32 s26, 0x3fb8aa3b
+s_mov_b32 s27, s26
+; Each of eight waves owns thirty-two query rows as MFMA columns.
+v_and_b32 v1, 63, v0
+v_and_b32 v2, 31, v0
+v_lshrrev_b32 v3, 5, v1
+v_lshrrev_b32 v4, 6, v0
+v_lshlrev_b32 v5, 12, v4
+v_lshlrev_b32 v15, 7, v2
+v_add_u32 v5, v5, v15
+v_lshlrev_b32 v15, 3, v3
+v_add_u32 v5, v5, v15
+v_lshlrev_b32 v6, 4, v0
+v_and_b32 v7, 7, v0
+v_lshlrev_b32 v7, 10, v7
+v_lshrrev_b32 v15, 3, v0
+v_lshlrev_b32 v15, 1, v15
+v_add_u32 v7, v7, v15
+v_add_u32 v7, 8192, v7
+v_lshlrev_b32 v8, 7, v2
+v_lshlrev_b32 v15, 3, v3
+v_add_u32 v8, v8, v15
+v_xor_b32 v10, 32, v1
+v_lshlrev_b32 v10, 2, v10
+v_lshlrev_b32 v13, 7, v4
+v_lshlrev_b32 v15, 2, v2
+v_add_u32 v13, v13, v15
+v_lshlrev_b32 v14, 4, v3
+; Mix both row-index groups into LDS bank selection for reads and transpose writes.
+v_lshrrev_b32 v12, 3, v0
+v_lshrrev_b32 v15, 6, v0
+v_xor_b32 v12, v12, v15
+v_and_b32 v12, 7, v12
+v_lshlrev_b32 v12, 4, v12
+v_xor_b32 v12, v6, v12
+v_lshrrev_b32 v15, 3, v2
+v_xor_b32 v15, v2, v15
+v_and_b32 v15, 7, v15
+v_lshlrev_b32 v15, 4, v15
+v_xor_b32 v8, v8, v15
+v_xor_b32 v232, 16, v8
+v_xor_b32 v233, 32, v8
+v_xor_b32 v234, 48, v8
+v_xor_b32 v235, 64, v8
+v_xor_b32 v236, 80, v8
+v_xor_b32 v237, 96, v8
+v_xor_b32 v238, 112, v8
+v_and_b32 v15, 7, v0
+v_lshlrev_b32 v15, 4, v15
+v_xor_b32 v7, v7, v15
+v_xor_b32 v240, 16, v7
+v_xor_b32 v241, 32, v7
+v_xor_b32 v242, 48, v7
+v_xor_b32 v243, 64, v7
+v_xor_b32 v244, 80, v7
+v_xor_b32 v245, 96, v7
+v_xor_b32 v246, 112, v7
+; Keep the complete query fragment and its decay bias in registers.
+global_load_dwordx2 v[32:33], v5, s[2:3] offset:0
+global_load_dwordx2 v[34:35], v5, s[2:3] offset:16
+global_load_dwordx2 v[36:37], v5, s[2:3] offset:32
+global_load_dwordx2 v[38:39], v5, s[2:3] offset:48
+global_load_dwordx2 v[40:41], v5, s[2:3] offset:64
+global_load_dwordx2 v[42:43], v5, s[2:3] offset:80
+global_load_dwordx2 v[44:45], v5, s[2:3] offset:96
+global_load_dwordx2 v[46:47], v5, s[2:3] offset:112
+global_load_dword v114, v13, s[20:21]
+; Initialize the online softmax and output accumulators.
+v_mov_b32 v48, 0
+v_mov_b32 v49, 0
+v_mov_b32 v50, 0
+v_mov_b32 v51, 0
+v_mov_b32 v52, 0
+v_mov_b32 v53, 0
+v_mov_b32 v54, 0
+v_mov_b32 v55, 0
+v_mov_b32 v56, 0
+v_mov_b32 v57, 0
+v_mov_b32 v58, 0
+v_mov_b32 v59, 0
+v_mov_b32 v60, 0
+v_mov_b32 v61, 0
+v_mov_b32 v62, 0
+v_mov_b32 v63, 0
+v_mov_b32 v64, 0
+v_mov_b32 v65, 0
+v_mov_b32 v66, 0
+v_mov_b32 v67, 0
+v_mov_b32 v68, 0
+v_mov_b32 v69, 0
+v_mov_b32 v70, 0
+v_mov_b32 v71, 0
+v_mov_b32 v72, 0
+v_mov_b32 v73, 0
+v_mov_b32 v74, 0
+v_mov_b32 v75, 0
+v_mov_b32 v76, 0
+v_mov_b32 v77, 0
+v_mov_b32 v78, 0
+v_mov_b32 v79, 0
+v_mov_b32 v112, 0xff800000
+v_mov_b32 v113, 0
+s_mov_b32 s14, 16
+; Prime the global-memory pipeline with the first key, value, and lambda tile.
+global_load_dwordx4 v[20:23], v6, s[4:5]
+global_load_dwordx4 v[24:27], v6, s[6:7]
+global_load_dwordx4 v[200:203], v14, s[8:9] offset:0
+global_load_dwordx4 v[204:207], v14, s[8:9] offset:32
+global_load_dwordx4 v[208:211], v14, s[8:9] offset:64
+global_load_dwordx4 v[212:215], v14, s[8:9] offset:96
+global_load_dwordx4 v[216:219], v14, s[8:9] offset:128
+global_load_dwordx4 v[220:223], v14, s[8:9] offset:160
+global_load_dwordx4 v[224:227], v14, s[8:9] offset:192
+global_load_dwordx4 v[228:231], v14, s[8:9] offset:224
+.Lkey_tile:
+; Make the prefetched tile visible to every wave through swizzled LDS.
+s_waitcnt vmcnt(0)
+ds_write_b128 v12, v[20:23]
+v_lshrrev_b32 v28, 16, v24
+v_lshrrev_b32 v29, 16, v25
+v_lshrrev_b32 v30, 16, v26
+v_lshrrev_b32 v31, 16, v27
+ds_write_b16 v7, v24 offset:0
+ds_write_b16 v240, v28 offset:128
+ds_write_b16 v241, v25 offset:256
+ds_write_b16 v242, v29 offset:384
+ds_write_b16 v243, v26 offset:512
+ds_write_b16 v244, v30 offset:640
+ds_write_b16 v245, v27 offset:768
+ds_write_b16 v246, v31 offset:896
+s_waitcnt lgkmcnt(0)
+s_barrier
+; Fetch the following K and V tile while computing the current tile.
+s_cmp_eq_u32 s14, 1
+s_cbranch_scc1 .Lskip_kv_prefetch
+s_add_u32 s4, s4, 8192
+s_addc_u32 s5, s5, 0
+s_add_u32 s6, s6, 8192
+s_addc_u32 s7, s7, 0
+global_load_dwordx4 v[20:23], v6, s[4:5]
+global_load_dwordx4 v[24:27], v6, s[6:7]
+.Lskip_kv_prefetch:
+; Read the matrix fragments, including the bank rotation of rows 32 through 63.
+ds_read_b64 v[116:117], v8 offset:0
+ds_read_b64 v[118:119], v232 offset:0
+ds_read_b64 v[120:121], v233 offset:0
+ds_read_b64 v[122:123], v234 offset:0
+ds_read_b64 v[124:125], v235 offset:0
+ds_read_b64 v[126:127], v236 offset:0
+ds_read_b64 v[128:129], v237 offset:0
+ds_read_b64 v[130:131], v238 offset:0
+ds_read_b64 v[132:133], v235 offset:4096
+ds_read_b64 v[134:135], v236 offset:4096
+ds_read_b64 v[136:137], v237 offset:4096
+ds_read_b64 v[138:139], v238 offset:4096
+ds_read_b64 v[140:141], v8 offset:4096
+ds_read_b64 v[142:143], v232 offset:4096
+ds_read_b64 v[144:145], v233 offset:4096
+ds_read_b64 v[146:147], v234 offset:4096
+s_waitcnt lgkmcnt(0)
+; Compute K times transposed Q using FP32 matrix accumulators.
+v_mfma_f32_32x32x16_f16 v[80:95], v[116:119], v[32:35], 0
+v_mfma_f32_32x32x16_f16 v[80:95], v[120:123], v[36:39], v[80:95]
+v_mfma_f32_32x32x16_f16 v[80:95], v[124:127], v[40:43], v[80:95]
+v_mfma_f32_32x32x16_f16 v[80:95], v[128:131], v[44:47], v[80:95]
+v_mfma_f32_32x32x16_f16 v[96:111], v[132:135], v[32:35], 0
+v_mfma_f32_32x32x16_f16 v[96:111], v[136:139], v[36:39], v[96:111]
+v_mfma_f32_32x32x16_f16 v[96:111], v[140:143], v[40:43], v[96:111]
+v_mfma_f32_32x32x16_f16 v[96:111], v[144:147], v[44:47], v[96:111]
+; Add the lambda differences and scale scores in base-two units.
+v_pk_add_f32 v[28:29], v[114:115], v[200:201] op_sel_hi:[0,1] neg_lo:[0,1] neg_hi:[0,1]
+v_pk_mul_f32 v[28:29], v[28:29], s[26:27]
+v_pk_fma_f32 v[80:81], v[80:81], s[24:25], v[28:29]
+v_pk_add_f32 v[28:29], v[114:115], v[202:203] op_sel_hi:[0,1] neg_lo:[0,1] neg_hi:[0,1]
+v_pk_mul_f32 v[28:29], v[28:29], s[26:27]
+v_pk_fma_f32 v[82:83], v[82:83], s[24:25], v[28:29]
+v_pk_add_f32 v[28:29], v[114:115], v[204:205] op_sel_hi:[0,1] neg_lo:[0,1] neg_hi:[0,1]
+v_pk_mul_f32 v[28:29], v[28:29], s[26:27]
+v_pk_fma_f32 v[84:85], v[84:85], s[24:25], v[28:29]
+v_pk_add_f32 v[28:29], v[114:115], v[206:207] op_sel_hi:[0,1] neg_lo:[0,1] neg_hi:[0,1]
+v_pk_mul_f32 v[28:29], v[28:29], s[26:27]
+v_pk_fma_f32 v[86:87], v[86:87], s[24:25], v[28:29]
+v_pk_add_f32 v[28:29], v[114:115], v[208:209] op_sel_hi:[0,1] neg_lo:[0,1] neg_hi:[0,1]
+v_pk_mul_f32 v[28:29], v[28:29], s[26:27]
+v_pk_fma_f32 v[88:89], v[88:89], s[24:25], v[28:29]
+v_pk_add_f32 v[28:29], v[114:115], v[210:211] op_sel_hi:[0,1] neg_lo:[0,1] neg_hi:[0,1]
+v_pk_mul_f32 v[28:29], v[28:29], s[26:27]
+v_pk_fma_f32 v[90:91], v[90:91], s[24:25], v[28:29]
+v_pk_add_f32 v[28:29], v[114:115], v[212:213] op_sel_hi:[0,1] neg_lo:[0,1] neg_hi:[0,1]
+v_pk_mul_f32 v[28:29], v[28:29], s[26:27]
+v_pk_fma_f32 v[92:93], v[92:93], s[24:25], v[28:29]
+v_pk_add_f32 v[28:29], v[114:115], v[214:215] op_sel_hi:[0,1] neg_lo:[0,1] neg_hi:[0,1]
+v_pk_mul_f32 v[28:29], v[28:29], s[26:27]
+v_pk_fma_f32 v[94:95], v[94:95], s[24:25], v[28:29]
+v_pk_add_f32 v[28:29], v[114:115], v[216:217] op_sel_hi:[0,1] neg_lo:[0,1] neg_hi:[0,1]
+v_pk_mul_f32 v[28:29], v[28:29], s[26:27]
+v_pk_fma_f32 v[96:97], v[96:97], s[24:25], v[28:29]
+v_pk_add_f32 v[28:29], v[114:115], v[218:219] op_sel_hi:[0,1] neg_lo:[0,1] neg_hi:[0,1]
+v_pk_mul_f32 v[28:29], v[28:29], s[26:27]
+v_pk_fma_f32 v[98:99], v[98:99], s[24:25], v[28:29]
+v_pk_add_f32 v[28:29], v[114:115], v[220:221] op_sel_hi:[0,1] neg_lo:[0,1] neg_hi:[0,1]
+v_pk_mul_f32 v[28:29], v[28:29], s[26:27]
+v_pk_fma_f32 v[100:101], v[100:101], s[24:25], v[28:29]
+v_pk_add_f32 v[28:29], v[114:115], v[222:223] op_sel_hi:[0,1] neg_lo:[0,1] neg_hi:[0,1]
+v_pk_mul_f32 v[28:29], v[28:29], s[26:27]
+v_pk_fma_f32 v[102:103], v[102:103], s[24:25], v[28:29]
+v_pk_add_f32 v[28:29], v[114:115], v[224:225] op_sel_hi:[0,1] neg_lo:[0,1] neg_hi:[0,1]
+v_pk_mul_f32 v[28:29], v[28:29], s[26:27]
+v_pk_fma_f32 v[104:105], v[104:105], s[24:25], v[28:29]
+v_pk_add_f32 v[28:29], v[114:115], v[226:227] op_sel_hi:[0,1] neg_lo:[0,1] neg_hi:[0,1]
+v_pk_mul_f32 v[28:29], v[28:29], s[26:27]
+v_pk_fma_f32 v[106:107], v[106:107], s[24:25], v[28:29]
+v_pk_add_f32 v[28:29], v[114:115], v[228:229] op_sel_hi:[0,1] neg_lo:[0,1] neg_hi:[0,1]
+v_pk_mul_f32 v[28:29], v[28:29], s[26:27]
+v_pk_fma_f32 v[108:109], v[108:109], s[24:25], v[28:29]
+v_pk_add_f32 v[28:29], v[114:115], v[230:231] op_sel_hi:[0,1] neg_lo:[0,1] neg_hi:[0,1]
+v_pk_mul_f32 v[28:29], v[28:29], s[26:27]
+v_pk_fma_f32 v[110:111], v[110:111], s[24:25], v[28:29]
+; Reduce the maximum over all keys and the previous running maximum.
+v_max3_f32 v196, v80, v81, v82
+v_max3_f32 v197, v83, v84, v85
+v_max3_f32 v198, v86, v87, v88
+v_max3_f32 v199, v89, v90, v91
+v_max3_f32 v200, v92, v93, v94
+v_max3_f32 v201, v95, v96, v97
+v_max3_f32 v202, v98, v99, v100
+v_max3_f32 v203, v101, v102, v103
+v_max3_f32 v204, v104, v105, v106
+v_max3_f32 v205, v107, v108, v109
+v_max3_f32 v206, v110, v111, v112
+v_max3_f32 v196, v196, v197, v198
+v_max3_f32 v199, v199, v200, v201
+v_max3_f32 v202, v202, v203, v204
+v_max3_f32 v205, v205, v206, v196
+v_max3_f32 v196, v199, v202, v205
+ds_bpermute_b32 v197, v10, v196
+s_waitcnt lgkmcnt(0)
+v_max_f32 v196, v196, v197
+; Defer V fragments until the maximum permutation is complete; softmax hides their latency.
+ds_read_b64 v[148:149], v8 offset:8192
+ds_read_b64 v[150:151], v232 offset:8192
+ds_read_b64 v[152:153], v233 offset:8192
+ds_read_b64 v[154:155], v234 offset:8192
+ds_read_b64 v[156:157], v235 offset:8192
+ds_read_b64 v[158:159], v236 offset:8192
+ds_read_b64 v[160:161], v237 offset:8192
+ds_read_b64 v[162:163], v238 offset:8192
+ds_read_b64 v[164:165], v235 offset:12288
+ds_read_b64 v[166:167], v236 offset:12288
+ds_read_b64 v[168:169], v237 offset:12288
+ds_read_b64 v[170:171], v238 offset:12288
+ds_read_b64 v[172:173], v8 offset:12288
+ds_read_b64 v[174:175], v232 offset:12288
+ds_read_b64 v[176:177], v233 offset:12288
+ds_read_b64 v[178:179], v234 offset:12288
+; Rescale the previous output and denominator after the exponential completes.
+v_sub_f32 v198, v112, v196
+v_exp_f32 v198, v198
+s_nop 3
+v_mov_b32 v112, v196
+v_pk_mul_f32 v[48:49], v[48:49], v[198:199] op_sel_hi:[1,0]
+v_pk_mul_f32 v[50:51], v[50:51], v[198:199] op_sel_hi:[1,0]
+v_pk_mul_f32 v[52:53], v[52:53], v[198:199] op_sel_hi:[1,0]
+v_pk_mul_f32 v[54:55], v[54:55], v[198:199] op_sel_hi:[1,0]
+v_pk_mul_f32 v[56:57], v[56:57], v[198:199] op_sel_hi:[1,0]
+v_pk_mul_f32 v[58:59], v[58:59], v[198:199] op_sel_hi:[1,0]
+v_pk_mul_f32 v[60:61], v[60:61], v[198:199] op_sel_hi:[1,0]
+v_pk_mul_f32 v[62:63], v[62:63], v[198:199] op_sel_hi:[1,0]
+v_pk_mul_f32 v[64:65], v[64:65], v[198:199] op_sel_hi:[1,0]
+v_pk_mul_f32 v[66:67], v[66:67], v[198:199] op_sel_hi:[1,0]
+v_pk_mul_f32 v[68:69], v[68:69], v[198:199] op_sel_hi:[1,0]
+v_pk_mul_f32 v[70:71], v[70:71], v[198:199] op_sel_hi:[1,0]
+v_pk_mul_f32 v[72:73], v[72:73], v[198:199] op_sel_hi:[1,0]
+v_pk_mul_f32 v[74:75], v[74:75], v[198:199] op_sel_hi:[1,0]
+v_pk_mul_f32 v[76:77], v[76:77], v[198:199] op_sel_hi:[1,0]
+v_pk_mul_f32 v[78:79], v[78:79], v[198:199] op_sel_hi:[1,0]
+v_mul_f32 v113, v113, v198
+; Form the unrounded probabilities relative to the new maximum.
+v_pk_add_f32 v[80:81], v[80:81], v[196:197] op_sel_hi:[1,0] neg_lo:[0,1] neg_hi:[0,1]
+v_pk_add_f32 v[82:83], v[82:83], v[196:197] op_sel_hi:[1,0] neg_lo:[0,1] neg_hi:[0,1]
+v_pk_add_f32 v[84:85], v[84:85], v[196:197] op_sel_hi:[1,0] neg_lo:[0,1] neg_hi:[0,1]
+v_pk_add_f32 v[86:87], v[86:87], v[196:197] op_sel_hi:[1,0] neg_lo:[0,1] neg_hi:[0,1]
+v_pk_add_f32 v[88:89], v[88:89], v[196:197] op_sel_hi:[1,0] neg_lo:[0,1] neg_hi:[0,1]
+v_pk_add_f32 v[90:91], v[90:91], v[196:197] op_sel_hi:[1,0] neg_lo:[0,1] neg_hi:[0,1]
+v_pk_add_f32 v[92:93], v[92:93], v[196:197] op_sel_hi:[1,0] neg_lo:[0,1] neg_hi:[0,1]
+v_pk_add_f32 v[94:95], v[94:95], v[196:197] op_sel_hi:[1,0] neg_lo:[0,1] neg_hi:[0,1]
+v_pk_add_f32 v[96:97], v[96:97], v[196:197] op_sel_hi:[1,0] neg_lo:[0,1] neg_hi:[0,1]
+v_pk_add_f32 v[98:99], v[98:99], v[196:197] op_sel_hi:[1,0] neg_lo:[0,1] neg_hi:[0,1]
+v_pk_add_f32 v[100:101], v[100:101], v[196:197] op_sel_hi:[1,0] neg_lo:[0,1] neg_hi:[0,1]
+v_pk_add_f32 v[102:103], v[102:103], v[196:197] op_sel_hi:[1,0] neg_lo:[0,1] neg_hi:[0,1]
+v_pk_add_f32 v[104:105], v[104:105], v[196:197] op_sel_hi:[1,0] neg_lo:[0,1] neg_hi:[0,1]
+v_pk_add_f32 v[106:107], v[106:107], v[196:197] op_sel_hi:[1,0] neg_lo:[0,1] neg_hi:[0,1]
+v_pk_add_f32 v[108:109], v[108:109], v[196:197] op_sel_hi:[1,0] neg_lo:[0,1] neg_hi:[0,1]
+v_pk_add_f32 v[110:111], v[110:111], v[196:197] op_sel_hi:[1,0] neg_lo:[0,1] neg_hi:[0,1]
+v_exp_f32 v80, v80
+v_exp_f32 v81, v81
+v_exp_f32 v82, v82
+v_exp_f32 v83, v83
+v_exp_f32 v84, v84
+v_exp_f32 v85, v85
+v_exp_f32 v86, v86
+v_exp_f32 v87, v87
+v_exp_f32 v88, v88
+v_exp_f32 v89, v89
+v_exp_f32 v90, v90
+v_exp_f32 v91, v91
+v_exp_f32 v92, v92
+v_exp_f32 v93, v93
+v_exp_f32 v94, v94
+v_exp_f32 v95, v95
+v_exp_f32 v96, v96
+v_exp_f32 v97, v97
+v_exp_f32 v98, v98
+v_exp_f32 v99, v99
+v_exp_f32 v100, v100
+v_exp_f32 v101, v101
+v_exp_f32 v102, v102
+v_exp_f32 v103, v103
+v_exp_f32 v104, v104
+v_exp_f32 v105, v105
+v_exp_f32 v106, v106
+v_exp_f32 v107, v107
+v_exp_f32 v108, v108
+v_exp_f32 v109, v109
+v_exp_f32 v110, v110
+v_exp_f32 v111, v111
+; Start the probability-sum reduction before packing the value-product operands.
+v_pk_add_f32 v[196:197], v[80:81], v[82:83]
+v_pk_add_f32 v[198:199], v[84:85], v[86:87]
+v_pk_add_f32 v[200:201], v[88:89], v[90:91]
+v_pk_add_f32 v[202:203], v[92:93], v[94:95]
+v_pk_add_f32 v[204:205], v[96:97], v[98:99]
+v_pk_add_f32 v[206:207], v[100:101], v[102:103]
+v_pk_add_f32 v[208:209], v[104:105], v[106:107]
+v_pk_add_f32 v[210:211], v[108:109], v[110:111]
+v_pk_add_f32 v[196:197], v[196:197], v[198:199]
+v_pk_add_f32 v[200:201], v[200:201], v[202:203]
+v_pk_add_f32 v[204:205], v[204:205], v[206:207]
+v_pk_add_f32 v[208:209], v[208:209], v[210:211]
+v_pk_add_f32 v[196:197], v[196:197], v[200:201]
+v_pk_add_f32 v[204:205], v[204:205], v[208:209]
+v_pk_add_f32 v[196:197], v[196:197], v[204:205]
+v_add_f32 v196, v196, v197
+ds_bpermute_b32 v197, v10, v196
+; Round probabilities to nearest FP16, packing low halves before high halves.
+v_cvt_f16_f32 v180, v80
+v_cvt_f16_f32 v181, v82
+v_cvt_f16_f32 v182, v84
+v_cvt_f16_f32 v183, v86
+v_cvt_f16_f32 v184, v88
+v_cvt_f16_f32 v185, v90
+v_cvt_f16_f32 v186, v92
+v_cvt_f16_f32 v187, v94
+v_cvt_f16_f32 v188, v96
+v_cvt_f16_f32 v189, v98
+v_cvt_f16_f32 v190, v100
+v_cvt_f16_f32 v191, v102
+v_cvt_f16_f32 v192, v104
+v_cvt_f16_f32 v193, v106
+v_cvt_f16_f32 v194, v108
+v_cvt_f16_f32 v195, v110
+v_cvt_f16_f32_sdwa v180, v81 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE src0_sel:DWORD
+v_cvt_f16_f32_sdwa v181, v83 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE src0_sel:DWORD
+v_cvt_f16_f32_sdwa v182, v85 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE src0_sel:DWORD
+v_cvt_f16_f32_sdwa v183, v87 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE src0_sel:DWORD
+v_cvt_f16_f32_sdwa v184, v89 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE src0_sel:DWORD
+v_cvt_f16_f32_sdwa v185, v91 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE src0_sel:DWORD
+v_cvt_f16_f32_sdwa v186, v93 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE src0_sel:DWORD
+v_cvt_f16_f32_sdwa v187, v95 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE src0_sel:DWORD
+v_cvt_f16_f32_sdwa v188, v97 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE src0_sel:DWORD
+v_cvt_f16_f32_sdwa v189, v99 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE src0_sel:DWORD
+v_cvt_f16_f32_sdwa v190, v101 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE src0_sel:DWORD
+v_cvt_f16_f32_sdwa v191, v103 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE src0_sel:DWORD
+v_cvt_f16_f32_sdwa v192, v105 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE src0_sel:DWORD
+v_cvt_f16_f32_sdwa v193, v107 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE src0_sel:DWORD
+v_cvt_f16_f32_sdwa v194, v109 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE src0_sel:DWORD
+v_cvt_f16_f32_sdwa v195, v111 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE src0_sel:DWORD
+s_waitcnt lgkmcnt(0)
+v_add_f32 v196, v196, v197
+v_add_f32 v113, v113, v196
+; Prefetch the next decay tile only while its sequence indices remain valid.
+s_add_u32 s8, s8, 256
+s_addc_u32 s9, s9, 0
+s_cmp_eq_u32 s14, 1
+s_cbranch_scc1 .Lskip_lambda_prefetch
+global_load_dwordx4 v[200:203], v14, s[8:9] offset:0
+global_load_dwordx4 v[204:207], v14, s[8:9] offset:32
+global_load_dwordx4 v[208:211], v14, s[8:9] offset:64
+global_load_dwordx4 v[212:215], v14, s[8:9] offset:96
+global_load_dwordx4 v[216:219], v14, s[8:9] offset:128
+global_load_dwordx4 v[220:223], v14, s[8:9] offset:160
+global_load_dwordx4 v[224:227], v14, s[8:9] offset:192
+global_load_dwordx4 v[228:231], v14, s[8:9] offset:224
+.Lskip_lambda_prefetch:
+; Accumulate transposed V times the transposed FP16 probability matrix.
+v_mfma_f32_32x32x16_f16 v[48:63], v[148:151], v[180:183], v[48:63]
+v_mfma_f32_32x32x16_f16 v[48:63], v[152:155], v[184:187], v[48:63]
+v_mfma_f32_32x32x16_f16 v[48:63], v[156:159], v[188:191], v[48:63]
+v_mfma_f32_32x32x16_f16 v[48:63], v[160:163], v[192:195], v[48:63]
+v_mfma_f32_32x32x16_f16 v[64:79], v[164:167], v[180:183], v[64:79]
+v_mfma_f32_32x32x16_f16 v[64:79], v[168:171], v[184:187], v[64:79]
+v_mfma_f32_32x32x16_f16 v[64:79], v[172:175], v[188:191], v[64:79]
+v_mfma_f32_32x32x16_f16 v[64:79], v[176:179], v[192:195], v[64:79]
+; Finish all shared-memory reads before replacing the current tile.
+s_barrier
+s_sub_u32 s14, s14, 1
+s_cmp_lg_u32 s14, 0
+s_cbranch_scc1 .Lkey_tile
+; Drain the global pipeline before reusing its registers in the epilogue.
+s_waitcnt vmcnt(0)
+; Normalize all accumulated output values.
+v_rcp_f32 v196, v113
+s_nop 3
+v_pk_mul_f32 v[48:49], v[48:49], v[196:197] op_sel_hi:[1,0]
+v_pk_mul_f32 v[50:51], v[50:51], v[196:197] op_sel_hi:[1,0]
+v_pk_mul_f32 v[52:53], v[52:53], v[196:197] op_sel_hi:[1,0]
+v_pk_mul_f32 v[54:55], v[54:55], v[196:197] op_sel_hi:[1,0]
+v_pk_mul_f32 v[56:57], v[56:57], v[196:197] op_sel_hi:[1,0]
+v_pk_mul_f32 v[58:59], v[58:59], v[196:197] op_sel_hi:[1,0]
+v_pk_mul_f32 v[60:61], v[60:61], v[196:197] op_sel_hi:[1,0]
+v_pk_mul_f32 v[62:63], v[62:63], v[196:197] op_sel_hi:[1,0]
+v_pk_mul_f32 v[64:65], v[64:65], v[196:197] op_sel_hi:[1,0]
+v_pk_mul_f32 v[66:67], v[66:67], v[196:197] op_sel_hi:[1,0]
+v_pk_mul_f32 v[68:69], v[68:69], v[196:197] op_sel_hi:[1,0]
+v_pk_mul_f32 v[70:71], v[70:71], v[196:197] op_sel_hi:[1,0]
+v_pk_mul_f32 v[72:73], v[72:73], v[196:197] op_sel_hi:[1,0]
+v_pk_mul_f32 v[74:75], v[74:75], v[196:197] op_sel_hi:[1,0]
+v_pk_mul_f32 v[76:77], v[76:77], v[196:197] op_sel_hi:[1,0]
+v_pk_mul_f32 v[78:79], v[78:79], v[196:197] op_sel_hi:[1,0]
+v_log_f32 v198, v113
+s_nop 3
+v_add_f32 v198, v198, v112
+v_mul_f32 v198, 0x3f317218, v198
+; Round output to nearest FP16, packing low halves before high halves.
+v_cvt_f16_f32 v180, v48
+v_cvt_f16_f32 v181, v50
+v_cvt_f16_f32 v182, v52
+v_cvt_f16_f32 v183, v54
+v_cvt_f16_f32 v184, v56
+v_cvt_f16_f32 v185, v58
+v_cvt_f16_f32 v186, v60
+v_cvt_f16_f32 v187, v62
+v_cvt_f16_f32 v188, v64
+v_cvt_f16_f32 v189, v66
+v_cvt_f16_f32 v190, v68
+v_cvt_f16_f32 v191, v70
+v_cvt_f16_f32 v192, v72
+v_cvt_f16_f32 v193, v74
+v_cvt_f16_f32 v194, v76
+v_cvt_f16_f32 v195, v78
+v_cvt_f16_f32_sdwa v180, v49 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE src0_sel:DWORD
+v_cvt_f16_f32_sdwa v181, v51 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE src0_sel:DWORD
+v_cvt_f16_f32_sdwa v182, v53 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE src0_sel:DWORD
+v_cvt_f16_f32_sdwa v183, v55 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE src0_sel:DWORD
+v_cvt_f16_f32_sdwa v184, v57 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE src0_sel:DWORD
+v_cvt_f16_f32_sdwa v185, v59 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE src0_sel:DWORD
+v_cvt_f16_f32_sdwa v186, v61 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE src0_sel:DWORD
+v_cvt_f16_f32_sdwa v187, v63 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE src0_sel:DWORD
+v_cvt_f16_f32_sdwa v188, v65 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE src0_sel:DWORD
+v_cvt_f16_f32_sdwa v189, v67 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE src0_sel:DWORD
+v_cvt_f16_f32_sdwa v190, v69 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE src0_sel:DWORD
+v_cvt_f16_f32_sdwa v191, v71 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE src0_sel:DWORD
+v_cvt_f16_f32_sdwa v192, v73 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE src0_sel:DWORD
+v_cvt_f16_f32_sdwa v193, v75 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE src0_sel:DWORD
+v_cvt_f16_f32_sdwa v194, v77 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE src0_sel:DWORD
+v_cvt_f16_f32_sdwa v195, v79 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE src0_sel:DWORD
+global_store_dwordx2 v5, v[180:181], s[12:13] offset:0
+global_store_dwordx2 v5, v[182:183], s[12:13] offset:16
+global_store_dwordx2 v5, v[184:185], s[12:13] offset:32
+global_store_dwordx2 v5, v[186:187], s[12:13] offset:48
+global_store_dwordx2 v5, v[188:189], s[12:13] offset:64
+global_store_dwordx2 v5, v[190:191], s[12:13] offset:80
+global_store_dwordx2 v5, v[192:193], s[12:13] offset:96
+global_store_dwordx2 v5, v[194:195], s[12:13] offset:112
+; Only the lower half wave stores each row's log-normalizer.
+v_cmp_eq_u32 vcc, 0, v3
+s_and_saveexec_b64 s[22:23], vcc
+global_store_dword v13, v198, s[10:11]
+s_mov_b64 exec, s[22:23]
+s_waitcnt vmcnt(0)
+s_endpgm
+	.section	.rodata,"a",@progbits
+	.p2align	6, 0x0
+	.amdhsa_kernel kernel
+		.amdhsa_group_segment_fixed_size 0
+		.amdhsa_private_segment_fixed_size 24
+		.amdhsa_kernarg_size 64
+		.amdhsa_user_sgpr_count 16
+		.amdhsa_user_sgpr_dispatch_ptr 0
+		.amdhsa_user_sgpr_queue_ptr 0
+		.amdhsa_user_sgpr_kernarg_segment_ptr 1
+		.amdhsa_user_sgpr_dispatch_id 0
+		.amdhsa_user_sgpr_kernarg_preload_length 14
+		.amdhsa_user_sgpr_kernarg_preload_offset 0
+		.amdhsa_user_sgpr_private_segment_size 0
+		.amdhsa_uses_dynamic_stack 0
+		.amdhsa_enable_private_segment 1
+		.amdhsa_system_sgpr_workgroup_id_x 1
+		.amdhsa_system_sgpr_workgroup_id_y 1
+		.amdhsa_system_sgpr_workgroup_id_z 1
+		.amdhsa_system_sgpr_workgroup_info 0
+		.amdhsa_system_vgpr_workitem_id 0
+		.amdhsa_next_free_vgpr 256
+		.amdhsa_next_free_sgpr 29
+		.amdhsa_accum_offset 256
+		.amdhsa_reserve_vcc 1
+		.amdhsa_reserve_xnack_mask 1
+		.amdhsa_float_round_mode_32 0
+		.amdhsa_float_round_mode_16_64 0
+		.amdhsa_float_denorm_mode_32 3
+		.amdhsa_float_denorm_mode_16_64 3
+		.amdhsa_dx10_clamp 1
+		.amdhsa_ieee_mode 1
+		.amdhsa_fp16_overflow 0
+		.amdhsa_tg_split 0
+		.amdhsa_exception_fp_ieee_invalid_op 0
+		.amdhsa_exception_fp_denorm_src 0
+		.amdhsa_exception_fp_ieee_div_zero 0
+		.amdhsa_exception_fp_ieee_overflow 0
+		.amdhsa_exception_fp_ieee_underflow 0
+		.amdhsa_exception_fp_ieee_inexact 0
+		.amdhsa_exception_int_div_zero 0
+	.end_amdhsa_kernel
+	.text
+.Lfunc_end0:
+	.size	kernel, .Lfunc_end0-kernel
+	.set kernel.num_vgpr, 256
+	.set kernel.num_agpr, 0
+	.set kernel.numbered_sgpr, 29
+	.set kernel.num_named_barrier, 0
+	.set kernel.private_seg_size, 24
+	.set kernel.uses_vcc, 1
+	.set kernel.uses_flat_scratch, 0
+	.set kernel.has_dyn_sized_stack, 0
+	.set kernel.has_recursion, 0
+	.set kernel.has_indirect_call, 0
+	.text
+	.p2alignl 6, 3212836864
+	.fill 256, 4, 3212836864
+	.text
+	.section	".note.GNU-stack","",@progbits
+	.amdgpu_metadata
+---
+amdhsa.kernels:
+  - .agpr_count:     0
+    .args:
+      - .address_space:  global
+        .offset:         0
+        .size:           8
+        .value_kind:     global_buffer
+      - .address_space:  global
+        .offset:         8
+        .size:           8
+        .value_kind:     global_buffer
+      - .address_space:  global
+        .offset:         16
+        .size:           8
+        .value_kind:     global_buffer
+      - .address_space:  global
+        .offset:         24
+        .size:           8
+        .value_kind:     global_buffer
+      - .address_space:  global
+        .offset:         32
+        .size:           8
+        .value_kind:     global_buffer
+      - .address_space:  global
+        .offset:         40
+        .size:           8
+        .value_kind:     global_buffer
+      - .address_space:  global
+        .offset:         48
+        .size:           8
+        .value_kind:     global_buffer
+      - .address_space:  global
+        .offset:         56
+        .size:           8
+        .value_kind:     global_buffer
+    .group_segment_fixed_size: 0
+    .kernarg_segment_align: 8
+    .kernarg_segment_size: 64
+    .max_flat_workgroup_size: 512
+    .name:           kernel
+    .private_segment_fixed_size: 24
+    .sgpr_count:     35
+    .sgpr_spill_count: 0
+    .symbol:         kernel.kd
+    .uniform_work_group_size: 1
+    .uses_dynamic_stack: false
+    .vgpr_count:     256
+    .vgpr_spill_count: 5
+    .wavefront_size: 64
+amdhsa.target:   amdgcn-amd-amdhsa--gfx950
+amdhsa.version:
+  - 1
+  - 2
+...
+
+	.end_amdgpu_metadata

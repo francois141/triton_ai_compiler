@@ -1,0 +1,699 @@
+; Tried optimization: Use wider MFMA instructions for the probability–V product; it did not improve performance.
+; Tried optimization: Interleave V LDS store groups with probability packing; slower than staging the complete tile before packing.
+; Tried optimization: Stage V immediately after probability reduction, before normalization; no p50 improvement over staging after normalization.
+	.amdgcn_target "amdgcn-amd-amdhsa--gfx950"
+	.amdhsa_code_object_version 5
+	.text
+	.globl	kernel
+	.p2align	8
+	.type	kernel,@function
+kernel:
+.Lfunc_begin0:
+	s_load_dwordx2 s[2:3], s[0:1], 0x0
+	s_load_dwordx8 s[4:11], s[0:1], 0x8
+	s_load_dwordx4 s[12:15], s[0:1], 0x28
+	s_waitcnt lgkmcnt(0)
+	s_branch .LBB0_0
+.Ltmp0:
+	.p2align	8
+.LBB0_0:
+; Select the contiguous head and query block.
+s_lshl_b32 s18, s17, 14
+s_add_u32 s4, s4, s18
+s_addc_u32 s5, s5, 0
+s_add_u32 s6, s6, s18
+s_addc_u32 s7, s7, 0
+s_add_u32 s19, s17, s16
+s_lshl_b32 s18, s19, 14
+s_add_u32 s2, s2, s18
+s_addc_u32 s3, s3, 0
+s_add_u32 s10, s10, s18
+s_addc_u32 s11, s11, 0
+s_lshl_b32 s18, s19, 9
+s_add_u32 s12, s12, s18
+s_addc_u32 s13, s13, 0
+; Load K cooperatively and swizzle its eight-element fragments in LDS.
+v_lshlrev_b32 v8, 4, v0
+global_load_dwordx4 v[48:51], v8, s[4:5]
+v_add_u32 v8, 4096, v8
+global_load_dwordx4 v[52:55], v8, s[4:5]
+v_add_u32 v8, 4096, v8
+global_load_dwordx4 v[56:59], v8, s[4:5]
+v_add_u32 v8, 4096, v8
+global_load_dwordx4 v[60:63], v8, s[4:5]
+v_lshrrev_b32 v7, 3, v0
+v_and_b32 v9, 7, v7
+v_and_b32 v6, 7, v0
+v_xor_b32 v9, v9, v6
+v_lshlrev_b32 v9, 4, v9
+v_lshlrev_b32 v7, 7, v7
+v_or_b32 v9, v9, v7
+s_waitcnt vmcnt(0)
+ds_write_b128 v9, v[48:51]
+ds_write_b128 v9, v[52:55] offset:4096
+ds_write_b128 v9, v[56:59] offset:8192
+ds_write_b128 v9, v[60:63] offset:12288
+s_waitcnt lgkmcnt(0)
+s_barrier
+; Map each wave to 32 queries and form the swizzled K read addresses.
+v_and_b32 v1, 31, v0
+v_lshrrev_b32 v2, 6, v0
+v_mad_u32_u24 v4, v2, 32, v1
+v_lshlrev_b32 v5, 7, v4
+v_and_b32 v3, 32, v0
+v_lshrrev_b32 v3, 1, v3
+v_or_b32 v5, v5, v3
+v_lshrrev_b32 v2, 5, v0
+v_and_b32 v2, 1, v2
+v_and_b32 v6, 7, v1
+v_xor_b32 v6, v6, v2
+v_lshlrev_b32 v6, 4, v6
+v_lshlrev_b32 v1, 7, v1
+v_or_b32 v6, v6, v1
+v_xor_b32 v7, 32, v6
+v_xor_b32 v3, 64, v6
+v_xor_b32 v4, 96, v6
+; Use native sixteen-wide MFMA reductions, keeping all scores in VGPRs.
+global_load_dwordx4 v[8:11], v5, s[2:3]
+global_load_dwordx4 v[12:15], v5, s[2:3] offset:32
+global_load_dwordx4 v[16:19], v5, s[2:3] offset:64
+global_load_dwordx4 v[20:23], v5, s[2:3] offset:96
+ds_read_b128 v[24:27], v6
+ds_read_b128 v[28:31], v7
+ds_read_b128 v[32:35], v3
+ds_read_b128 v[36:39], v4
+s_waitcnt vmcnt(0) lgkmcnt(0)
+v_mfma_f32_32x32x16_f16 v[40:55], v[24:27], v[8:11], 0
+v_mfma_f32_32x32x16_f16 v[40:55], v[28:31], v[12:15], v[40:55]
+v_mfma_f32_32x32x16_f16 v[40:55], v[32:35], v[16:19], v[40:55]
+v_mfma_f32_32x32x16_f16 v[40:55], v[36:39], v[20:23], v[40:55]
+ds_read_b128 v[24:27], v6 offset:4096
+ds_read_b128 v[28:31], v7 offset:4096
+ds_read_b128 v[32:35], v3 offset:4096
+ds_read_b128 v[36:39], v4 offset:4096
+s_waitcnt lgkmcnt(0)
+v_mfma_f32_32x32x16_f16 v[56:71], v[24:27], v[8:11], 0
+v_mfma_f32_32x32x16_f16 v[56:71], v[28:31], v[12:15], v[56:71]
+v_mfma_f32_32x32x16_f16 v[56:71], v[32:35], v[16:19], v[56:71]
+v_mfma_f32_32x32x16_f16 v[56:71], v[36:39], v[20:23], v[56:71]
+ds_read_b128 v[24:27], v6 offset:8192
+ds_read_b128 v[28:31], v7 offset:8192
+ds_read_b128 v[32:35], v3 offset:8192
+ds_read_b128 v[36:39], v4 offset:8192
+s_waitcnt lgkmcnt(0)
+v_mfma_f32_32x32x16_f16 v[72:87], v[24:27], v[8:11], 0
+v_mfma_f32_32x32x16_f16 v[72:87], v[28:31], v[12:15], v[72:87]
+v_mfma_f32_32x32x16_f16 v[72:87], v[32:35], v[16:19], v[72:87]
+v_mfma_f32_32x32x16_f16 v[72:87], v[36:39], v[20:23], v[72:87]
+ds_read_b128 v[24:27], v6 offset:12288
+ds_read_b128 v[28:31], v7 offset:12288
+ds_read_b128 v[32:35], v3 offset:12288
+ds_read_b128 v[36:39], v4 offset:12288
+s_waitcnt lgkmcnt(0)
+v_mfma_f32_32x32x16_f16 v[88:103], v[24:27], v[8:11], 0
+v_mfma_f32_32x32x16_f16 v[88:103], v[28:31], v[12:15], v[88:103]
+v_mfma_f32_32x32x16_f16 v[88:103], v[32:35], v[16:19], v[88:103]
+v_mfma_f32_32x32x16_f16 v[88:103], v[36:39], v[20:23], v[88:103]
+; All waves finish reading K before reusing LDS for transposed V.
+s_barrier
+; Prefetch V in dead QK operand registers while softmax is evaluated.
+v_lshlrev_b32 v1, 4, v0
+global_load_dwordx4 v[24:27], v1, s[6:7]
+v_add_u32 v1, 4096, v1
+global_load_dwordx4 v[28:31], v1, s[6:7]
+v_add_u32 v1, 4096, v1
+global_load_dwordx4 v[32:35], v1, s[6:7]
+v_add_u32 v1, 4096, v1
+global_load_dwordx4 v[36:39], v1, s[6:7]
+v_and_b32 v14, 3, v0
+v_lshlrev_b32 v14, 6, v14
+v_and_b32 v7, 4, v0
+v_lshlrev_b32 v7, 7, v7
+v_or_b32 v14, v14, v7
+v_and_b32 v7, 32, v0
+v_lshlrev_b32 v7, 3, v7
+v_or_b32 v14, v14, v7
+v_lshrrev_b32 v7, 3, v0
+v_and_b32 v7, 3, v7
+v_lshlrev_b32 v7, 1, v7
+v_or_b32 v14, v14, v7
+v_lshrrev_b32 v7, 6, v0
+v_lshlrev_b32 v7, 10, v7
+v_or_b32 v14, v14, v7
+; Rematerialize row indices, output offsets, and the half-wave shuffle address.
+v_and_b32 v1, 31, v0
+v_lshrrev_b32 v2, 6, v0
+v_and_b32 v3, 32, v0
+v_mad_u32_u24 v4, v2, 32, v1
+v_lshlrev_b32 v5, 7, v4
+v_lshrrev_b32 v7, 2, v3
+v_or_b32 v5, v5, v7
+v_and_b32 v7, 63, v0
+v_xor_b32 v7, 32, v7
+v_lshlrev_b32 v7, 2, v7
+v_and_b32 v6, 63, v0
+v_lshlrev_b32 v6, 3, v6
+; Reduce the row maximum over all keys, including the other half-wave.
+v_max3_f32 v8, v40, v41, v42
+v_max3_f32 v8, v8, v43, v44
+v_max3_f32 v8, v8, v45, v46
+v_max3_f32 v8, v8, v47, v48
+v_max3_f32 v8, v8, v49, v50
+v_max3_f32 v8, v8, v51, v52
+v_max3_f32 v8, v8, v53, v54
+v_max_f32 v8, v8, v55
+v_max3_f32 v9, v56, v57, v58
+v_max3_f32 v9, v9, v59, v60
+v_max3_f32 v9, v9, v61, v62
+v_max3_f32 v9, v9, v63, v64
+v_max3_f32 v9, v9, v65, v66
+v_max3_f32 v9, v9, v67, v68
+v_max3_f32 v9, v9, v69, v70
+v_max_f32 v9, v9, v71
+v_max3_f32 v10, v72, v73, v74
+v_max3_f32 v10, v10, v75, v76
+v_max3_f32 v10, v10, v77, v78
+v_max3_f32 v10, v10, v79, v80
+v_max3_f32 v10, v10, v81, v82
+v_max3_f32 v10, v10, v83, v84
+v_max3_f32 v10, v10, v85, v86
+v_max_f32 v10, v10, v87
+v_max3_f32 v11, v88, v89, v90
+v_max3_f32 v11, v11, v91, v92
+v_max3_f32 v11, v11, v93, v94
+v_max3_f32 v11, v11, v95, v96
+v_max3_f32 v11, v11, v97, v98
+v_max3_f32 v11, v11, v99, v100
+v_max3_f32 v11, v11, v101, v102
+v_max_f32 v11, v11, v103
+v_max3_f32 v8, v8, v9, v10
+v_max_f32 v8, v8, v11
+ds_bpermute_b32 v9, v7, v8
+s_waitcnt lgkmcnt(0)
+v_max_f32 v8, v8, v9
+v_mul_f32 v8, 0.125, v8
+v_mul_f32 v9, 0x3fb8aa3b, v8
+v_mul_f32 v10, -1.0, v9
+v_mov_b32 v11, v10
+v_mov_b32 v12, 0x3e38aa3b
+v_mov_b32 v13, v12
+; Evaluate pairs of softmax arguments with packed FP32 arithmetic.
+v_pk_fma_f32 v[40:41], v[40:41], v[12:13], v[10:11]
+v_exp_f32 v40, v40
+v_exp_f32 v41, v41
+v_pk_fma_f32 v[42:43], v[42:43], v[12:13], v[10:11]
+v_exp_f32 v42, v42
+v_exp_f32 v43, v43
+v_pk_fma_f32 v[44:45], v[44:45], v[12:13], v[10:11]
+v_exp_f32 v44, v44
+v_exp_f32 v45, v45
+v_pk_fma_f32 v[46:47], v[46:47], v[12:13], v[10:11]
+v_exp_f32 v46, v46
+v_exp_f32 v47, v47
+v_pk_fma_f32 v[48:49], v[48:49], v[12:13], v[10:11]
+v_exp_f32 v48, v48
+v_exp_f32 v49, v49
+v_pk_fma_f32 v[50:51], v[50:51], v[12:13], v[10:11]
+v_exp_f32 v50, v50
+v_exp_f32 v51, v51
+v_pk_fma_f32 v[52:53], v[52:53], v[12:13], v[10:11]
+v_exp_f32 v52, v52
+v_exp_f32 v53, v53
+v_pk_fma_f32 v[54:55], v[54:55], v[12:13], v[10:11]
+v_exp_f32 v54, v54
+v_exp_f32 v55, v55
+v_pk_fma_f32 v[56:57], v[56:57], v[12:13], v[10:11]
+v_exp_f32 v56, v56
+v_exp_f32 v57, v57
+v_pk_fma_f32 v[58:59], v[58:59], v[12:13], v[10:11]
+v_exp_f32 v58, v58
+v_exp_f32 v59, v59
+v_pk_fma_f32 v[60:61], v[60:61], v[12:13], v[10:11]
+v_exp_f32 v60, v60
+v_exp_f32 v61, v61
+v_pk_fma_f32 v[62:63], v[62:63], v[12:13], v[10:11]
+v_exp_f32 v62, v62
+v_exp_f32 v63, v63
+v_pk_fma_f32 v[64:65], v[64:65], v[12:13], v[10:11]
+v_exp_f32 v64, v64
+v_exp_f32 v65, v65
+v_pk_fma_f32 v[66:67], v[66:67], v[12:13], v[10:11]
+v_exp_f32 v66, v66
+v_exp_f32 v67, v67
+v_pk_fma_f32 v[68:69], v[68:69], v[12:13], v[10:11]
+v_exp_f32 v68, v68
+v_exp_f32 v69, v69
+v_pk_fma_f32 v[70:71], v[70:71], v[12:13], v[10:11]
+v_exp_f32 v70, v70
+v_exp_f32 v71, v71
+v_pk_fma_f32 v[72:73], v[72:73], v[12:13], v[10:11]
+v_exp_f32 v72, v72
+v_exp_f32 v73, v73
+v_pk_fma_f32 v[74:75], v[74:75], v[12:13], v[10:11]
+v_exp_f32 v74, v74
+v_exp_f32 v75, v75
+v_pk_fma_f32 v[76:77], v[76:77], v[12:13], v[10:11]
+v_exp_f32 v76, v76
+v_exp_f32 v77, v77
+v_pk_fma_f32 v[78:79], v[78:79], v[12:13], v[10:11]
+v_exp_f32 v78, v78
+v_exp_f32 v79, v79
+v_pk_fma_f32 v[80:81], v[80:81], v[12:13], v[10:11]
+v_exp_f32 v80, v80
+v_exp_f32 v81, v81
+v_pk_fma_f32 v[82:83], v[82:83], v[12:13], v[10:11]
+v_exp_f32 v82, v82
+v_exp_f32 v83, v83
+v_pk_fma_f32 v[84:85], v[84:85], v[12:13], v[10:11]
+v_exp_f32 v84, v84
+v_exp_f32 v85, v85
+v_pk_fma_f32 v[86:87], v[86:87], v[12:13], v[10:11]
+v_exp_f32 v86, v86
+v_exp_f32 v87, v87
+v_pk_fma_f32 v[88:89], v[88:89], v[12:13], v[10:11]
+v_exp_f32 v88, v88
+v_exp_f32 v89, v89
+v_pk_fma_f32 v[90:91], v[90:91], v[12:13], v[10:11]
+v_exp_f32 v90, v90
+v_exp_f32 v91, v91
+v_pk_fma_f32 v[92:93], v[92:93], v[12:13], v[10:11]
+v_exp_f32 v92, v92
+v_exp_f32 v93, v93
+v_pk_fma_f32 v[94:95], v[94:95], v[12:13], v[10:11]
+v_exp_f32 v94, v94
+v_exp_f32 v95, v95
+v_pk_fma_f32 v[96:97], v[96:97], v[12:13], v[10:11]
+v_exp_f32 v96, v96
+v_exp_f32 v97, v97
+v_pk_fma_f32 v[98:99], v[98:99], v[12:13], v[10:11]
+v_exp_f32 v98, v98
+v_exp_f32 v99, v99
+v_pk_fma_f32 v[100:101], v[100:101], v[12:13], v[10:11]
+v_exp_f32 v100, v100
+v_exp_f32 v101, v101
+v_pk_fma_f32 v[102:103], v[102:103], v[12:13], v[10:11]
+v_exp_f32 v102, v102
+v_exp_f32 v103, v103
+; Reduce probability pairs in FP32, then combine both half-waves.
+v_pk_add_f32 v[10:11], v[40:41], v[42:43]
+v_pk_add_f32 v[10:11], v[10:11], v[44:45]
+v_pk_add_f32 v[10:11], v[10:11], v[46:47]
+v_pk_add_f32 v[10:11], v[10:11], v[48:49]
+v_pk_add_f32 v[10:11], v[10:11], v[50:51]
+v_pk_add_f32 v[10:11], v[10:11], v[52:53]
+v_pk_add_f32 v[10:11], v[10:11], v[54:55]
+v_pk_add_f32 v[10:11], v[10:11], v[56:57]
+v_pk_add_f32 v[10:11], v[10:11], v[58:59]
+v_pk_add_f32 v[10:11], v[10:11], v[60:61]
+v_pk_add_f32 v[10:11], v[10:11], v[62:63]
+v_pk_add_f32 v[10:11], v[10:11], v[64:65]
+v_pk_add_f32 v[10:11], v[10:11], v[66:67]
+v_pk_add_f32 v[10:11], v[10:11], v[68:69]
+v_pk_add_f32 v[10:11], v[10:11], v[70:71]
+v_pk_add_f32 v[10:11], v[10:11], v[72:73]
+v_pk_add_f32 v[10:11], v[10:11], v[74:75]
+v_pk_add_f32 v[10:11], v[10:11], v[76:77]
+v_pk_add_f32 v[10:11], v[10:11], v[78:79]
+v_pk_add_f32 v[10:11], v[10:11], v[80:81]
+v_pk_add_f32 v[10:11], v[10:11], v[82:83]
+v_pk_add_f32 v[10:11], v[10:11], v[84:85]
+v_pk_add_f32 v[10:11], v[10:11], v[86:87]
+v_pk_add_f32 v[10:11], v[10:11], v[88:89]
+v_pk_add_f32 v[10:11], v[10:11], v[90:91]
+v_pk_add_f32 v[10:11], v[10:11], v[92:93]
+v_pk_add_f32 v[10:11], v[10:11], v[94:95]
+v_pk_add_f32 v[10:11], v[10:11], v[96:97]
+v_pk_add_f32 v[10:11], v[10:11], v[98:99]
+v_pk_add_f32 v[10:11], v[10:11], v[100:101]
+v_pk_add_f32 v[10:11], v[10:11], v[102:103]
+v_add_f32 v10, v10, v11
+ds_bpermute_b32 v11, v7, v10
+s_waitcnt lgkmcnt(0)
+v_add_f32 v10, v10, v11
+v_log_f32 v11, v10
+s_mov_b32 s18, 0x3f317218
+v_fma_f32 v9, v11, s18, v8
+v_sub_f32 v15, v8, v9
+v_mul_f32 v15, 0x3fb8aa3b, v15
+v_exp_f32 v15, v15
+; Stage V after the independent softmax arithmetic has hidden its load latency.
+s_waitcnt vmcnt(0)
+ds_write_b16 v14, v24
+ds_write_b16_d16_hi v14, v24 offset:8
+ds_write_b16 v14, v25 offset:16
+ds_write_b16_d16_hi v14, v25 offset:24
+ds_write_b16 v14, v26 offset:32
+ds_write_b16_d16_hi v14, v26 offset:40
+ds_write_b16 v14, v27 offset:48
+ds_write_b16_d16_hi v14, v27 offset:56
+ds_write_b16 v14, v28 offset:4096
+ds_write_b16_d16_hi v14, v28 offset:4104
+ds_write_b16 v14, v29 offset:4112
+ds_write_b16_d16_hi v14, v29 offset:4120
+ds_write_b16 v14, v30 offset:4128
+ds_write_b16_d16_hi v14, v30 offset:4136
+ds_write_b16 v14, v31 offset:4144
+ds_write_b16_d16_hi v14, v31 offset:4152
+ds_write_b16 v14, v32 offset:8192
+ds_write_b16_d16_hi v14, v32 offset:8200
+ds_write_b16 v14, v33 offset:8208
+ds_write_b16_d16_hi v14, v33 offset:8216
+ds_write_b16 v14, v34 offset:8224
+ds_write_b16_d16_hi v14, v34 offset:8232
+ds_write_b16 v14, v35 offset:8240
+ds_write_b16_d16_hi v14, v35 offset:8248
+ds_write_b16 v14, v36 offset:12288
+ds_write_b16_d16_hi v14, v36 offset:12296
+ds_write_b16 v14, v37 offset:12304
+ds_write_b16_d16_hi v14, v37 offset:12312
+ds_write_b16 v14, v38 offset:12320
+ds_write_b16_d16_hi v14, v38 offset:12328
+ds_write_b16 v14, v39 offset:12336
+ds_write_b16_d16_hi v14, v39 offset:12344
+; The lower half-wave writes the unique log-sum-exp value for each query.
+v_lshlrev_b32 v7, 2, v4
+v_cmp_eq_u32 vcc, 0, v3
+s_and_saveexec_b64 s[22:23], vcc
+global_store_dword v7, v9, s[12:13]
+s_mov_b64 exec, s[22:23]
+; Round probabilities directly into the low and high halves of each operand.
+v_cvt_f16_f32 v16, v40
+v_cvt_f16_f32_sdwa v16, v41 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v17, v42
+v_cvt_f16_f32_sdwa v17, v43 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v18, v44
+v_cvt_f16_f32_sdwa v18, v45 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v19, v46
+v_cvt_f16_f32_sdwa v19, v47 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v20, v48
+v_cvt_f16_f32_sdwa v20, v49 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v21, v50
+v_cvt_f16_f32_sdwa v21, v51 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v22, v52
+v_cvt_f16_f32_sdwa v22, v53 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v23, v54
+v_cvt_f16_f32_sdwa v23, v55 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v24, v56
+v_cvt_f16_f32_sdwa v24, v57 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v25, v58
+v_cvt_f16_f32_sdwa v25, v59 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v26, v60
+v_cvt_f16_f32_sdwa v26, v61 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v27, v62
+v_cvt_f16_f32_sdwa v27, v63 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v28, v64
+v_cvt_f16_f32_sdwa v28, v65 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v29, v66
+v_cvt_f16_f32_sdwa v29, v67 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v30, v68
+v_cvt_f16_f32_sdwa v30, v69 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v31, v70
+v_cvt_f16_f32_sdwa v31, v71 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v32, v72
+v_cvt_f16_f32_sdwa v32, v73 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v33, v74
+v_cvt_f16_f32_sdwa v33, v75 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v34, v76
+v_cvt_f16_f32_sdwa v34, v77 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v35, v78
+v_cvt_f16_f32_sdwa v35, v79 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v36, v80
+v_cvt_f16_f32_sdwa v36, v81 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v37, v82
+v_cvt_f16_f32_sdwa v37, v83 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v38, v84
+v_cvt_f16_f32_sdwa v38, v85 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v39, v86
+v_cvt_f16_f32_sdwa v39, v87 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v40, v88
+v_cvt_f16_f32_sdwa v40, v89 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v41, v90
+v_cvt_f16_f32_sdwa v41, v91 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v42, v92
+v_cvt_f16_f32_sdwa v42, v93 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v43, v94
+v_cvt_f16_f32_sdwa v43, v95 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v44, v96
+v_cvt_f16_f32_sdwa v44, v97 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v45, v98
+v_cvt_f16_f32_sdwa v45, v99 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v46, v100
+v_cvt_f16_f32_sdwa v46, v101 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v47, v102
+v_cvt_f16_f32_sdwa v47, v103 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+s_waitcnt lgkmcnt(0)
+s_barrier
+; Multiply packed probabilities by the shared V tile, directly into VGPRs.
+ds_read_b64 v[88:89], v6
+ds_read_b64 v[90:91], v6 offset:512
+ds_read_b64 v[92:93], v6 offset:1024
+ds_read_b64 v[94:95], v6 offset:1536
+ds_read_b64 v[96:97], v6 offset:2048
+ds_read_b64 v[98:99], v6 offset:2560
+ds_read_b64 v[100:101], v6 offset:3072
+ds_read_b64 v[102:103], v6 offset:3584
+s_waitcnt lgkmcnt(0)
+v_mfma_f32_32x32x8f16 v[48:63], v[88:89], v[16:17], 0
+v_mfma_f32_32x32x8f16 v[64:79], v[90:91], v[16:17], 0
+v_mfma_f32_32x32x8f16 v[48:63], v[92:93], v[18:19], v[48:63]
+v_mfma_f32_32x32x8f16 v[64:79], v[94:95], v[18:19], v[64:79]
+v_mfma_f32_32x32x8f16 v[48:63], v[96:97], v[20:21], v[48:63]
+v_mfma_f32_32x32x8f16 v[64:79], v[98:99], v[20:21], v[64:79]
+v_mfma_f32_32x32x8f16 v[48:63], v[100:101], v[22:23], v[48:63]
+v_mfma_f32_32x32x8f16 v[64:79], v[102:103], v[22:23], v[64:79]
+ds_read_b64 v[88:89], v6 offset:4096
+ds_read_b64 v[90:91], v6 offset:4608
+ds_read_b64 v[92:93], v6 offset:5120
+ds_read_b64 v[94:95], v6 offset:5632
+ds_read_b64 v[96:97], v6 offset:6144
+ds_read_b64 v[98:99], v6 offset:6656
+ds_read_b64 v[100:101], v6 offset:7168
+ds_read_b64 v[102:103], v6 offset:7680
+s_waitcnt lgkmcnt(0)
+v_mfma_f32_32x32x8f16 v[48:63], v[88:89], v[24:25], v[48:63]
+v_mfma_f32_32x32x8f16 v[64:79], v[90:91], v[24:25], v[64:79]
+v_mfma_f32_32x32x8f16 v[48:63], v[92:93], v[26:27], v[48:63]
+v_mfma_f32_32x32x8f16 v[64:79], v[94:95], v[26:27], v[64:79]
+v_mfma_f32_32x32x8f16 v[48:63], v[96:97], v[28:29], v[48:63]
+v_mfma_f32_32x32x8f16 v[64:79], v[98:99], v[28:29], v[64:79]
+v_mfma_f32_32x32x8f16 v[48:63], v[100:101], v[30:31], v[48:63]
+v_mfma_f32_32x32x8f16 v[64:79], v[102:103], v[30:31], v[64:79]
+ds_read_b64 v[88:89], v6 offset:8192
+ds_read_b64 v[90:91], v6 offset:8704
+ds_read_b64 v[92:93], v6 offset:9216
+ds_read_b64 v[94:95], v6 offset:9728
+ds_read_b64 v[96:97], v6 offset:10240
+ds_read_b64 v[98:99], v6 offset:10752
+ds_read_b64 v[100:101], v6 offset:11264
+ds_read_b64 v[102:103], v6 offset:11776
+s_waitcnt lgkmcnt(0)
+v_mfma_f32_32x32x8f16 v[48:63], v[88:89], v[32:33], v[48:63]
+v_mfma_f32_32x32x8f16 v[64:79], v[90:91], v[32:33], v[64:79]
+v_mfma_f32_32x32x8f16 v[48:63], v[92:93], v[34:35], v[48:63]
+v_mfma_f32_32x32x8f16 v[64:79], v[94:95], v[34:35], v[64:79]
+v_mfma_f32_32x32x8f16 v[48:63], v[96:97], v[36:37], v[48:63]
+v_mfma_f32_32x32x8f16 v[64:79], v[98:99], v[36:37], v[64:79]
+v_mfma_f32_32x32x8f16 v[48:63], v[100:101], v[38:39], v[48:63]
+v_mfma_f32_32x32x8f16 v[64:79], v[102:103], v[38:39], v[64:79]
+ds_read_b64 v[88:89], v6 offset:12288
+ds_read_b64 v[90:91], v6 offset:12800
+ds_read_b64 v[92:93], v6 offset:13312
+ds_read_b64 v[94:95], v6 offset:13824
+ds_read_b64 v[96:97], v6 offset:14336
+ds_read_b64 v[98:99], v6 offset:14848
+ds_read_b64 v[100:101], v6 offset:15360
+ds_read_b64 v[102:103], v6 offset:15872
+s_waitcnt lgkmcnt(0)
+v_mfma_f32_32x32x8f16 v[48:63], v[88:89], v[40:41], v[48:63]
+v_mfma_f32_32x32x8f16 v[64:79], v[90:91], v[40:41], v[64:79]
+v_mfma_f32_32x32x8f16 v[48:63], v[92:93], v[42:43], v[48:63]
+v_mfma_f32_32x32x8f16 v[64:79], v[94:95], v[42:43], v[64:79]
+v_mfma_f32_32x32x8f16 v[48:63], v[96:97], v[44:45], v[48:63]
+v_mfma_f32_32x32x8f16 v[64:79], v[98:99], v[44:45], v[64:79]
+v_mfma_f32_32x32x8f16 v[48:63], v[100:101], v[46:47], v[48:63]
+v_mfma_f32_32x32x8f16 v[64:79], v[102:103], v[46:47], v[64:79]
+s_nop 7
+; Normalize pairs of output dimensions using the same row scale.
+v_mov_b32 v14, v15
+v_pk_mul_f32 v[48:49], v[48:49], v[14:15]
+v_pk_mul_f32 v[50:51], v[50:51], v[14:15]
+v_pk_mul_f32 v[52:53], v[52:53], v[14:15]
+v_pk_mul_f32 v[54:55], v[54:55], v[14:15]
+v_pk_mul_f32 v[56:57], v[56:57], v[14:15]
+v_pk_mul_f32 v[58:59], v[58:59], v[14:15]
+v_pk_mul_f32 v[60:61], v[60:61], v[14:15]
+v_pk_mul_f32 v[62:63], v[62:63], v[14:15]
+v_pk_mul_f32 v[64:65], v[64:65], v[14:15]
+v_pk_mul_f32 v[66:67], v[66:67], v[14:15]
+v_pk_mul_f32 v[68:69], v[68:69], v[14:15]
+v_pk_mul_f32 v[70:71], v[70:71], v[14:15]
+v_pk_mul_f32 v[72:73], v[72:73], v[14:15]
+v_pk_mul_f32 v[74:75], v[74:75], v[14:15]
+v_pk_mul_f32 v[76:77], v[76:77], v[14:15]
+v_pk_mul_f32 v[78:79], v[78:79], v[14:15]
+; Pack output values with round-to-nearest conversion into each half-word.
+v_cvt_f16_f32 v16, v48
+v_cvt_f16_f32_sdwa v16, v49 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v17, v50
+v_cvt_f16_f32_sdwa v17, v51 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v18, v52
+v_cvt_f16_f32_sdwa v18, v53 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v19, v54
+v_cvt_f16_f32_sdwa v19, v55 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v20, v56
+v_cvt_f16_f32_sdwa v20, v57 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v21, v58
+v_cvt_f16_f32_sdwa v21, v59 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v22, v60
+v_cvt_f16_f32_sdwa v22, v61 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v23, v62
+v_cvt_f16_f32_sdwa v23, v63 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v24, v64
+v_cvt_f16_f32_sdwa v24, v65 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v25, v66
+v_cvt_f16_f32_sdwa v25, v67 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v26, v68
+v_cvt_f16_f32_sdwa v26, v69 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v27, v70
+v_cvt_f16_f32_sdwa v27, v71 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v28, v72
+v_cvt_f16_f32_sdwa v28, v73 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v29, v74
+v_cvt_f16_f32_sdwa v29, v75 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v30, v76
+v_cvt_f16_f32_sdwa v30, v77 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+v_cvt_f16_f32 v31, v78
+v_cvt_f16_f32_sdwa v31, v79 dst_sel:WORD_1 dst_unused:UNUSED_PRESERVE
+; Store nonoverlapping fragments covering every output element.
+global_store_dwordx2 v5, v[16:17], s[10:11]
+global_store_dwordx2 v5, v[18:19], s[10:11] offset:16
+global_store_dwordx2 v5, v[20:21], s[10:11] offset:32
+global_store_dwordx2 v5, v[22:23], s[10:11] offset:48
+global_store_dwordx2 v5, v[24:25], s[10:11] offset:64
+global_store_dwordx2 v5, v[26:27], s[10:11] offset:80
+global_store_dwordx2 v5, v[28:29], s[10:11] offset:96
+global_store_dwordx2 v5, v[30:31], s[10:11] offset:112
+s_waitcnt vmcnt(0)
+s_endpgm
+	.section	.rodata,"a",@progbits
+	.p2align	6, 0x0
+	.amdhsa_kernel kernel
+		.amdhsa_group_segment_fixed_size 0
+		.amdhsa_private_segment_fixed_size 0
+		.amdhsa_kernarg_size 72
+		.amdhsa_user_sgpr_count 16
+		.amdhsa_user_sgpr_dispatch_ptr 0
+		.amdhsa_user_sgpr_queue_ptr 0
+		.amdhsa_user_sgpr_kernarg_segment_ptr 1
+		.amdhsa_user_sgpr_dispatch_id 0
+		.amdhsa_user_sgpr_kernarg_preload_length 14
+		.amdhsa_user_sgpr_kernarg_preload_offset 0
+		.amdhsa_user_sgpr_private_segment_size 0
+		.amdhsa_uses_dynamic_stack 0
+		.amdhsa_enable_private_segment 0
+		.amdhsa_system_sgpr_workgroup_id_x 1
+		.amdhsa_system_sgpr_workgroup_id_y 1
+		.amdhsa_system_sgpr_workgroup_id_z 0
+		.amdhsa_system_sgpr_workgroup_info 0
+		.amdhsa_system_vgpr_workitem_id 0
+		.amdhsa_next_free_vgpr 104
+		.amdhsa_next_free_sgpr 24
+		.amdhsa_accum_offset 104
+		.amdhsa_reserve_vcc 1
+		.amdhsa_reserve_xnack_mask 1
+		.amdhsa_float_round_mode_32 0
+		.amdhsa_float_round_mode_16_64 0
+		.amdhsa_float_denorm_mode_32 3
+		.amdhsa_float_denorm_mode_16_64 3
+		.amdhsa_dx10_clamp 1
+		.amdhsa_ieee_mode 1
+		.amdhsa_fp16_overflow 0
+		.amdhsa_tg_split 0
+		.amdhsa_exception_fp_ieee_invalid_op 0
+		.amdhsa_exception_fp_denorm_src 0
+		.amdhsa_exception_fp_ieee_div_zero 0
+		.amdhsa_exception_fp_ieee_overflow 0
+		.amdhsa_exception_fp_ieee_underflow 0
+		.amdhsa_exception_fp_ieee_inexact 0
+		.amdhsa_exception_int_div_zero 0
+	.end_amdhsa_kernel
+	.text
+.Lfunc_end0:
+	.size	kernel, .Lfunc_end0-kernel
+	.set kernel.num_vgpr, 104
+	.set kernel.num_agpr, 0
+	.set kernel.numbered_sgpr, 24
+	.set kernel.num_named_barrier, 0
+	.set kernel.private_seg_size, 0
+	.set kernel.uses_vcc, 1
+	.set kernel.uses_flat_scratch, 0
+	.set kernel.has_dyn_sized_stack, 0
+	.set kernel.has_recursion, 0
+	.set kernel.has_indirect_call, 0
+	.text
+	.p2alignl 6, 3212836864
+	.fill 256, 4, 3212836864
+	.text
+	.section	".note.GNU-stack","",@progbits
+	.amdgpu_metadata
+---
+amdhsa.kernels:
+  - .agpr_count:     0
+    .args:
+      - .address_space:  global
+        .offset:         0
+        .size:           8
+        .value_kind:     global_buffer
+      - .address_space:  global
+        .offset:         8
+        .size:           8
+        .value_kind:     global_buffer
+      - .address_space:  global
+        .offset:         16
+        .size:           8
+        .value_kind:     global_buffer
+      - .address_space:  global
+        .offset:         24
+        .size:           8
+        .value_kind:     global_buffer
+      - .address_space:  global
+        .offset:         32
+        .size:           8
+        .value_kind:     global_buffer
+      - .address_space:  global
+        .offset:         40
+        .size:           8
+        .value_kind:     global_buffer
+      - .address_space:  global
+        .offset:         48
+        .size:           8
+        .value_kind:     global_buffer
+      - .address_space:  global
+        .offset:         56
+        .size:           8
+        .value_kind:     global_buffer
+      - .address_space:  global
+        .offset:         64
+        .size:           8
+        .value_kind:     global_buffer
+    .group_segment_fixed_size: 0
+    .kernarg_segment_align: 8
+    .kernarg_segment_size: 72
+    .max_flat_workgroup_size: 256
+    .name:           kernel
+    .private_segment_fixed_size: 0
+    .sgpr_count:     30
+    .sgpr_spill_count: 0
+    .symbol:         kernel.kd
+    .uniform_work_group_size: 1
+    .uses_dynamic_stack: false
+    .vgpr_count:     104
+    .vgpr_spill_count: 0
+    .wavefront_size: 64
+amdhsa.target:   amdgcn-amd-amdhsa--gfx950
+amdhsa.version:
+  - 1
+  - 2
+...
+
+	.end_amdgpu_metadata

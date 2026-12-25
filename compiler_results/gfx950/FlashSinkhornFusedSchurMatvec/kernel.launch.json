@@ -1,0 +1,37 @@
+{
+  "kernel": "kernel",
+  "spec": "kernel.spec",
+  "dims": {"R": 32, "N": 1024, "D": 64},
+  "grid": [96, 1, 1],
+  "block": [256, 1, 1],
+  "dynamic_shared_bytes": 4224,
+  "arrays": [
+    {"name": "x", "kind": "in", "dtype": "f16", "shape": [1024, 64]},
+    {"name": "y", "kind": "in", "dtype": "f16", "shape": [1024, 64]},
+    {"name": "f_hat", "kind": "in", "dtype": "f32", "shape": [1024]},
+    {"name": "g_hat", "kind": "in", "dtype": "f32", "shape": [1024]},
+    {"name": "log_a", "kind": "in", "dtype": "f32", "shape": [1024]},
+    {"name": "log_b", "kind": "in", "dtype": "f32", "shape": [1024]},
+    {"name": "f_out", "kind": "out", "dtype": "f32", "shape": [1024]},
+    {"name": "g_out", "kind": "out", "dtype": "f32", "shape": [1024]},
+    {"name": "labels", "kind": "in", "dtype": "i32", "shape": [1]},
+    {"name": "cost", "kind": "in", "dtype": "f32", "shape": [1]}
+  ],
+  "params": [
+    {"ptr": "x"},
+    {"ptr": "y"},
+    {"ptr": "f_hat"},
+    {"ptr": "g_hat"},
+    {"ptr": "log_a"},
+    {"ptr": "log_b"},
+    {"ptr": "f_out"},
+    {"ptr": "g_out"},
+    {"ptr": "labels"},
+    {"ptr": "labels"},
+    {"ptr": "cost"},
+    {"name": "global_scratch_low", "int": 0},
+    {"name": "global_scratch_high", "int": 0},
+    {"name": "profile_scratch_low", "int": 0},
+    {"name": "profile_scratch_high", "int": 0}
+  ]
+}

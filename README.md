@@ -187,36 +187,143 @@ export ROCJITSU_RACECHECK="$PWD/tmp/rj-build/tools/rocjitsu/rocjitsu"
 Keep the build directory intact when using these paths. For an installation
 in the virtual environment, use the paths under `.venv/bin` instead.
 
-#### Verify the archived AMD ReLU with Revolta
+#### Verify archived AMD kernels with Revolta
 
-From the repository root, use Rust and uv to build the CPU verifier once.
-The patch adds the packed FP16 maximum against zero. The subshell reverses
-the source patch after the build.
+Build the CPU verifier from the local Revolta submodule with Rust and uv.
+Run the second command again after editing the Rust sources.
 
 ```bash
 git submodule update --init revolta
-(
-  set -e
-  git -C revolta apply ../patches/revolta-gfx950.patch
-  trap 'git -C revolta apply --reverse ../patches/revolta-gfx950.patch' EXIT
-  uv sync --frozen --only-group verification --inexact --reinstall-package revolta
-)
+uv sync --frozen --only-group verification --inexact --reinstall-package revolta
 ```
 
-Run `.venv/bin/python verify_amd_relu.py` to check only workgroup zero (CTA 0)
-of `ReLUFloat16Kernel`. Revolta compares its 1,024 outputs against
-`max(x, 0)` using the original launch configuration. The script copies the
-archived assembly unchanged to a temporary `.s` file. Revolta models finite
-real values. The check excludes NaNs, infinities, signed-zero distinctions
-and hardware timing.
+Run `.venv/bin/python verify_amd.py` for all 24 archived FP16 and FP8 variants.
+These cover ReLU, Sigmoid, SiLU, SwiGLU, Softmax, RMSNorm, RoPE, matrix-vector
+multiplication, reduction, convolution, matrix multiplication and fused GEMM
+with addition and SiLU. Pass operation names to select a subset.
+
+```bash
+.venv/bin/python verify_amd.py ReLU Sigmoid SiLU SwiGLU Softmax
+.venv/bin/python verify_amd.py RMSNorm
+.venv/bin/python verify_amd.py RoPE MatrixVectorMultiplication
+.venv/bin/python verify_amd.py ReductionSum Convolution2D
+.venv/bin/python verify_amd.py MatrixMultiplication FusedGEMMAddSiLU
+```
+
+In a terminal, green means success, yellow marks a partial or inconclusive
+verdict, and red marks a failure or an error. Set `NO_COLOR=1` for plain text.
+Redirected output is always plain text. The command exits with a nonzero
+status if any kernel fails to return both `PASS` and `EQUIVALENT`.
+
+Each check uses the original grid and analyzes only workgroup zero (CTA 0).
+This covers 128 features for RoPE, 32 rows of 4,096 terms for matrix-vector
+multiplication and four rows of 256 elements for Softmax FP8. RMSNorm checks
+one row of 4,096 elements using the exact FP32 encoding of epsilon (`1e-6`).
+Revolta supports
+the [scaled FP8 matrix instruction](https://www.amd.com/content/dam/amd/en/documents/instinct-tech-docs/instruction-set-architectures/amd-instinct-cdna4-instruction-set-architecture.pdf#page=64)
+for E4M3 inputs with unit scales.
+
+The script copies the archived assembly unchanged to a temporary `.s` file.
+Revolta checks data races within the workgroup and compares outputs with the
+specification using symbolic finite reals. This does not check hardware
+rounding, special input values, timing or races between workgroups.
 
 Each [gfx950 kernel](compiler_results/gfx950/) has a `kernel.launch.json`
 with the full grid, block, dynamic LDS allocation, buffers and arguments.
 The accompanying `kernel.spec` describes workgroup zero's output, including
-strides between noncontiguous writes. For reduction it describes the first
-tile's contribution to a zero-initialized sum. Direct verification of the
-other kernels still requires support for FP8 inputs or additional AMD
-instructions and assembler syntax in Revolta.
+strides between noncontiguous writes. For ReductionSum, `zeroed_f32_outputs`
+initializes the atomic accumulator to zero for the first 2,048 inputs.
+For convolution and GEMM, Revolta compares the paired input indices of each
+dot product using a compact representation of strided sequences. Both GEMM
+families check all 65,536 outputs of the tile with 4,096 terms per output.
+
+#### Verify AMD real-world kernels
+
+Use the Revolta build above. The MI350X examples in `compiler_results/gfx950`
+include 12 operators and a second FlashAttention variant. Run these commands
+from the repository root to list them, check a subset, or check the full set.
+
+```bash
+.venv/bin/python verify_amd_real_world.py --list
+.venv/bin/python verify_amd_real_world.py \
+    FracChunkStateForward FracChunkReadoutForward Mamba2ChunkStateForward
+.venv/bin/python verify_amd_real_world.py --race-only \
+    FlashAttentionNeurIPS2022Forward_1 ForgettingAttentionICLR2025Forward
+.venv/bin/python verify_amd_real_world.py LigerSelectiveLogprobForward --liger-target -100
+.venv/bin/python verify_amd_real_world.py
+```
+
+Each run checks workgroup (0, 0, 0) with the archived grid, block, arguments
+and dynamic LDS. The verifier uses symbolic finite reals. A full check needs
+both `PASS` and `EQUIVALENT`. For a launch without a formula the script still
+attempts the race check. Missing proofs and unsupported instructions make the
+command exit with a nonzero status. Use `--race-only` to check synchronization
+and memory races without comparing outputs.
+
+The archives use the final candidates where available. Lion, FlashAttention
+and FlashSinkhorn use the fastest saved iteration by reported speedup.
+FlashAttention also includes candidate 1 from iteration 1 as `_1`. Each
+`kernel*.result.json` identifies its source under `traces_amd_to_keep`.
+The script copies the archived assembly unchanged to a temporary `.s` file.
+The launch files reuse matching formulas under `sm_100a` with AMD tile sizes.
+ForgettingAttention follows the archived noncausal Triton launch.
+
+BitDelta's `packed_sign_columns` maps each packed word to 32 rows of the
+logical weight matrix, least significant bit first (0 gives −1, 1 gives +1).
+FlashSinkhorn checks the source rows written by workgroup zero. Liger reads
+its target as an address index. Each check specializes that index to one
+label, by default 0. Use `--liger-target` with a label from 0 through 31999
+or with `-100` to check the ignored-label branch.
+
+With Revolta `tmp_taic` at `e9494147`, the three kernels in the second command
+pass full verification. Both attention variants in the third command pass
+race checks. FlashAttention `_1` remains unproved. The full ForgettingAttention
+comparison can take more than five minutes. The other eight variants encounter
+unsupported instructions, operands or array types, so the full set currently
+returns a nonzero status.
+
+#### Verify archived NVIDIA kernels with Revolta
+
+Use the same local Revolta build as above. Each script scans one architecture
+under `compiler_results` and checks every PTX variant, including numbered and
+`_fixed` files. Run a script without arguments for the whole architecture.
+Pass operation names or exact variant names to narrow the selection.
+
+```bash
+.venv/bin/python verify_ada.py
+.venv/bin/python verify_hopper.py ReLU RoPE ReductionSum
+.venv/bin/python verify_hopper.py Convolution2D MatrixMultiplication FusedGEMMAddSiLU
+.venv/bin/python verify_hopper.py --list-excluded
+.venv/bin/python verify_blackwell.py MatrixMultiplicationFloat16_2_fixed
+```
+
+The scripts read thread dimensions and tile sizes from the archived results.
+They reuse the common benchmark layouts and formulas in `gfx950` and supply
+PTX launch parameters for Ada (`sm_89`), Hopper (`sm_90a`) and Blackwell
+(`sm_100a`). FlashAttention, FRAC, Mamba-2 and Lion have their own specifications
+under `sm_100a`. Shared memory sizes are derived from the PTX workspace requirements.
+
+For FlashAttention, CTA 0 processes 128 query rows in variant `_1` and 64
+in variants `_2` through `_5`. Each row uses all 128 keys. The Blackwell
+check covers the attention output and the per-row log-sum-exp (`lse`).
+The five archived variants fail exact equivalence on `lse` when converting
+from base 2 to natural logarithms with FP32 constants.
+
+Each check covers CTA 0 using symbolic finite reals. It checks synchronization,
+memory races and the specified outputs within this block. It does not cover
+other blocks, hardware rounding or special floating-point values.
+Use `--list-excluded` on any architecture to print each skipped variant and
+its reason without running the verifier. The [NVIDIA inventory](NVIDIA_KERNELS.md)
+links to the archived PTX files. A failed check, an error or a selection
+with no verified kernel gives a nonzero exit status. Original and corrected
+variants receive independent verdicts.
+
+On Hopper, Revolta supports dense `wgmma.mma_async` with FP16 or E4M3
+inputs, unit input scales and FP32 accumulators. Matrix A can come from
+registers or shared memory. The verifier checks register fences, committed
+groups and waits across all 128 threads. This model requires shared tiles
+published across a full CTA barrier and uniform proxy fences within the
+warpgroup since that barrier. Sparse WGMMA is unsupported.
 
 ### Environment variables
 

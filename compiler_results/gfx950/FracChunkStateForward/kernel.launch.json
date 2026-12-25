@@ -1,0 +1,24 @@
+{
+  "kernel": "kernel",
+  "grid": [1, 16, 64],
+  "block": [256, 1, 1],
+  "dynamic_shared_bytes": 11264,
+  "arrays": [
+    {"name": "u", "kind": "in", "dtype": "bf16", "shape": [16, 8192, 128]},
+    {"name": "kappa", "kind": "in", "dtype": "bf16", "shape": [16, 8192, 16]},
+    {"name": "rho", "kind": "in", "dtype": "f32", "shape": [16, 8192, 16]},
+    {"name": "state", "kind": "out", "dtype": "f32", "shape": [16, 64, 128, 16]}
+  ],
+  "params": [
+    {"ptr": "u"},
+    {"ptr": "kappa"},
+    {"ptr": "rho"},
+    {"ptr": "state"},
+    {"name": "global_scratch_low", "int": 0},
+    {"name": "global_scratch_high", "int": 0},
+    {"name": "profile_scratch_low", "int": 0},
+    {"name": "profile_scratch_high", "int": 0}
+  ],
+  "spec": "../../sm_100a/FracChunkStateForward/kernel.spec",
+  "dims": {"T": 128, "R": 128, "M": 16, "TR": 128}
+}
